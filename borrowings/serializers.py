@@ -1,5 +1,6 @@
-from datetime import date, timedelta
+from datetime import timedelta
 
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
@@ -39,7 +40,7 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
         expected_date = attrs.get("expected_return_date")
 
         if expected_date:
-            if expected_date < date.today():
+            if expected_date < timezone.localdate():
                 raise ValidationError(
                     {
                         "expected_return_date": "The expected return date "
@@ -47,7 +48,9 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
                     }
                 )
         else:
-            attrs["expected_return_date"] = date.today() + timedelta(days=14)
+            attrs["expected_return_date"] = timezone.localdate() + timedelta(
+                days=14
+            )
 
         book = attrs["book"]
         if book.inventory <= 0:
