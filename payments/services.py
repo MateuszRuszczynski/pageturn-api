@@ -1,11 +1,11 @@
-import os
+import logging
 
 import stripe
 from django.urls import reverse
 
 from payments.models import Payment
 
-stripe.api_key = os.getenv("STRIPE_SECRET_KEY")
+logger = logging.getLogger(__name__)
 
 
 def create_stripe_checkout_session(payment: Payment, request) -> dict:
@@ -48,5 +48,5 @@ def create_stripe_checkout_session(payment: Payment, request) -> dict:
         return {"session_url": session.url, "session_id": session.id}
 
     except stripe.error.StripeError as e:
-        print(f"Stripe API Session Creation Failed: {e}")
+        logger.error("Stripe session creation failed: %s", e)
         return {}
