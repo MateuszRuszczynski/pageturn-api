@@ -140,3 +140,65 @@ class BookDeleteProtectionTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
         self.assertTrue(Book.objects.filter(pk=book.pk).exists())
+
+
+class BookFilterTests(APITestCase):
+    def setUp(self):
+        self.client = APIClient()
+        Book.objects.create(
+            title="Dune",
+            author="Frank Herbert",
+            cover="SOFT",
+            inventory=3,
+            daily_fee="2.00",
+        )
+        Book.objects.create(
+            title="The Hobbit",
+            author="John Tolkien",
+            cover="HARD",
+            inventory=0,
+            daily_fee="1.50",
+        )
+
+    def titles(self, **params):
+        response = self.client.get(BOOKS_URL, params)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return [book["title"] for book in response.data["results"]]
+
+    def test_filter_by_title_is_case_insensitive_contains(self):
+        self.assertEqual(self.titles(title="hob"), ["The Hobbit"])
+
+    def test_filter_by_author(self):
+        self.assertEqual(self.titles(author="herbert"), ["Dune"])
+
+    def test_filter_by_cover(self):
+        self.assertEqual(self.titles(cover="Hardcover"), ["The Hobbit"])
+
+    def test_filter_by_cover_matches_label_returned_by_api(self):
+        response = self.client.get(BOOKS_URL)
+        hobbit = next(
+            book
+            for book in response.data["results"]
+            if book["title"] == "The Hobbit"
+        )
+
+        self.assertEqual(self.titles(cover=hobbit["cover"]), ["The Hobbit"])
+
+    def test_cover_code_is_rejected(self):
+        response = self.client.get(BOOKS_URL, {"cover": "HARD"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_invalid_cover_is_rejected(self):
+        response = self.client.get(BOOKS_URL, {"cover": "PAPER"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_filter_available(self):
+        self.assertEqual(self.titles(available="true"), ["Dune"])
+
+    def test_filter_unavailable(self):
+        self.assertEqual(self.titles(available="false"), ["The Hobbit"])
+
+    def test_filters_can_be_combined(self):
+        self.assertEqual(self.titles(author="e", available="true"), ["Dune"])
