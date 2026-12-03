@@ -1,25 +1,20 @@
-from datetime import date
-from decimal import Decimal
-
-from django.db import transaction
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiParameter,
     extend_schema,
     extend_schema_view,
 )
-from rest_framework import mixins, serializers, status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from borrowings import services
 from borrowings.models import Borrowing
 from borrowings.serializers import (
     BorrowingCreateSerializer,
     BorrowingReadSerializer,
 )
-from payments.models import Payment
-from payments.services import create_stripe_checkout_session
 
 
 @extend_schema_view(
@@ -113,69 +108,19 @@ class BorrowingViewSet(
     def return_book(self, request, pk=None):
         borrowing = self.get_object()
 
-        if borrowing.actual_return_date is not None:
+        try:
+            borrowing = services.return_book(borrowing, request)
+        except services.BorrowingAlreadyReturned:
             return Response(
                 {"detail": "This book has already been returned."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        with transaction.atomic():
-            borrowing.actual_return_date = date.today()
-            borrowing.save()
-
-            book = borrowing.book
-            book.inventory += 1
-            book.save()
-
-            if date.today() > borrowing.expected_return_date:
-                overdue_days = (
-                    date.today() - borrowing.expected_return_date
-                ).days
-
-                fine_amount = (
-                    Decimal(overdue_days) * book.daily_fee * Decimal("2.0")
-                )
-
-                Payment.objects.create(
-                    status=Payment.StatusChoices.PENDING,
-                    type=Payment.TypeChoices.FINE,
-                    borrowing=borrowing,
-                    money_to_pay=fine_amount,
-                )
-
         serializer = self.get_serializer(borrowing)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @transaction.atomic
     def perform_create(self, serializer):
-        borrowing = serializer.save(user=self.request.user)
-
-        days = (borrowing.expected_return_date - borrowing.borrow_date).days
-        rental_days = max(days, 1)
-        total_price = Decimal(rental_days) * borrowing.book.daily_fee
-
-        payment = Payment.objects.create(
-            status=Payment.StatusChoices.PENDING,
-            type=Payment.TypeChoices.PAYMENT,
-            borrowing=borrowing,
-            money_to_pay=total_price,
-        )
-
-        stripe_data = create_stripe_checkout_session(payment, self.request)
-
-        if stripe_data:
-            payment.session_url = stripe_data.get("session_url")
-            payment.session_id = stripe_data.get("session_id")
-            payment.save()
-        else:
-            raise serializers.ValidationError(
-                {
-                    "payment": (
-                        "External billing gateway session creation failed. "
-                        "Transaction aborted."
-                    )
-                }
-            )
+        serializer.save(user=self.request.user)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

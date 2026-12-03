@@ -26,9 +26,12 @@ def create_stripe_checkout_session(payment: Payment, request) -> dict:
                     "price_data": {
                         "currency": "usd",
                         "product_data": {
-                            "name": f"Library {payment.get_type_display()} Fee",
+                            "name": (
+                                f"Library {payment.get_type_display()} Fee"
+                            ),
                             "description": (
-                                f"Payment for Borrowing ID: {payment.borrowing.id}"
+                                "Payment for Borrowing ID: "
+                                f"{payment.borrowing.id}"
                             ),
                         },
                         "unit_amount": amount_in_cents,

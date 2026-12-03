@@ -1,12 +1,11 @@
 from datetime import date, timedelta
 
-from django.db import transaction
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
 from books.serializers import BookSerializer
 from borrowings.models import Borrowing
-from borrowings.notifications import send_telegram_notification
+from borrowings.services import borrow_book
 from payments.models import Payment
 from payments.serializers import PaymentSerializer
 
@@ -78,19 +77,9 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        with transaction.atomic():
-            book = validated_data["book"]
-            book.inventory -= 1
-            book.save()
-
-            borrowing = Borrowing.objects.create(**validated_data)
-
-        notification_message = (
-            f"🚀 *New Borrowing Created!*\n\n"
-            f"• *User ID:* {borrowing.user.id}\n"
-            f"• *Book:* '{book.title}' by {book.author}\n"
-            f"• *Expected Return:* {borrowing.expected_return_date}"
+        return borrow_book(
+            user=validated_data["user"],
+            book=validated_data["book"],
+            expected_return_date=validated_data["expected_return_date"],
+            request=self.context.get("request"),
         )
-        send_telegram_notification(notification_message)
-
-        return borrowing
