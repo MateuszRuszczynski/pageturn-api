@@ -33,7 +33,7 @@ def create_stripe_checkout_session(
             line_items=[
                 {
                     "price_data": {
-                        "currency": "usd",
+                        "currency": settings.PAYMENT_CURRENCY,
                         "product_data": {
                             "name": (
                                 f"Library {payment.get_type_display()} Fee"

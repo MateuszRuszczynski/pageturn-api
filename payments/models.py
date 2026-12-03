@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from borrowings.models import Borrowing
@@ -37,7 +38,8 @@ class Payment(models.Model):
 
     def __str__(self):
         payment_id = self.id if self.id else "New"
+        currency = settings.PAYMENT_CURRENCY.upper()
         return (
             f"Payment {payment_id}: {self.type} - "
-            f"{self.status} - {self.money_to_pay} USD"
+            f"{self.status} - {self.money_to_pay} {currency}"
         )
