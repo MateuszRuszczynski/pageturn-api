@@ -8,9 +8,12 @@ from django.test import TestCase, override_settings
 from rest_framework.exceptions import ValidationError
 
 from books.models import Book
-from borrowings import services
+from borrowings import notifications, services
 from borrowings.models import Borrowing
-from borrowings.tasks import check_overdue_borrowings
+from borrowings.tasks import (
+    check_overdue_borrowings,
+    send_telegram_notification_task,
+)
 from payments.models import Payment
 
 STRIPE = "borrowings.services.create_stripe_checkout_session"
@@ -211,3 +214,46 @@ class OverdueTaskTests(BaseServiceTest):
         message = notify.call_args.args[0]
         self.assertEqual(message.count("OVERDUE BORROWINGS ALERT"), 1)
         self.assertEqual(message.count("*User:*"), 3)
+
+    @patch("borrowings.tasks.send_telegram_notification")
+    def test_no_overdue_sends_all_clear(self, notify):
+        check_overdue_borrowings()
+
+        notify.assert_called_once()
+        self.assertIn("No overdue borrowings", notify.call_args.args[0])
+
+    @patch("borrowings.tasks.send_telegram_notification")
+    def test_notification_task_delegates_message(self, notify):
+        send_telegram_notification_task("hello")
+
+        notify.assert_called_once_with("hello")
+
+
+class TelegramNotificationTests(TestCase):
+    @patch.dict(
+        "os.environ", {"TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": ""}
+    )
+    @patch("borrowings.notifications.requests.post")
+    def test_skipped_without_credentials(self, post):
+        notifications.send_telegram_notification("hi")
+
+        post.assert_not_called()
+
+    @patch.dict(
+        "os.environ", {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}
+    )
+    @patch("borrowings.notifications.requests.post")
+    def test_posts_message_to_telegram(self, post):
+        notifications.send_telegram_notification("hi")
+
+        post.assert_called_once()
+        self.assertEqual(post.call_args.kwargs["json"]["text"], "hi")
+
+    @patch.dict(
+        "os.environ", {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}
+    )
+    @patch("borrowings.notifications.requests.post")
+    def test_request_errors_are_swallowed(self, post):
+        post.side_effect = notifications.requests.ConnectionError("down")
+
+        notifications.send_telegram_notification("hi")

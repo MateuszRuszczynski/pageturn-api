@@ -1,5 +1,7 @@
+from django.db.models import ProtectedError
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import viewsets
+from rest_framework import status, viewsets
+from rest_framework.response import Response
 
 from books.models import Book
 from books.permissions import IsAdminOrReadOnly
@@ -48,3 +50,17 @@ class BookViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Book.objects.all().order_by("title")
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {
+                    "detail": (
+                        "This book has borrowing history "
+                        "and cannot be deleted."
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )

@@ -36,11 +36,6 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
         model = Borrowing
         fields = ("id", "book", "expected_return_date")
 
-    def validate_book(self, value):
-        if value.inventory <= 0:
-            raise serializers.ValidationError("This book is out of stock.")
-        return value
-
     def validate(self, attrs):
         user = self.context["request"].user
 
@@ -50,8 +45,8 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
 
         if has_pending_payments:
             raise ValidationError(
-                "You cannot borrow new books because you have"
-                "unpaid payments or fines."
+                "You cannot borrow new books because you have "
+                "unpaid payments or fines. "
                 "Please settle your pending balances first."
             )
 
@@ -61,17 +56,17 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
             if expected_date < date.today():
                 raise ValidationError(
                     {
-                        "expected_return_date": "The expected return date"
+                        "expected_return_date": "The expected return date "
                         "cannot be in the past."
                     }
                 )
         else:
             attrs["expected_return_date"] = date.today() + timedelta(days=14)
 
-        book = attrs.get("book")
+        book = attrs["book"]
         if book.inventory <= 0:
             raise ValidationError(
-                f"Sorry, '{book.title}' is currently out of stock."
+                {"book": f"Sorry, '{book.title}' is currently out of stock."}
             )
 
         return attrs

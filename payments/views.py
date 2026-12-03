@@ -1,5 +1,4 @@
 import stripe
-from django.conf import settings
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -8,8 +7,6 @@ from rest_framework.response import Response
 
 from payments.models import Payment
 from payments.serializers import PaymentSerializer
-
-stripe.api_key = getattr(settings, "STRIPE_SECRET_KEY", "")
 
 
 @extend_schema_view(
@@ -39,7 +36,7 @@ class PaymentViewSet(
     permission_classes = (IsAuthenticated,)
 
     def get_queryset(self):
-        queryset = Payment.objects.select_related(
+        queryset = Payment.objects.order_by("-id").select_related(
             "borrowing__book", "borrowing__user"
         )
         if not self.request.user.is_staff:
