@@ -79,16 +79,20 @@ class PaymentApiTests(APITestCase):
         response = self.client.get(PAYMENTS_URL)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["id"], self.payment_user1.id)
-        self.assertEqual(response.data[0]["session_id"], "cs_test_1")
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertEqual(
+            response.data["results"][0]["id"], self.payment_user1.id
+        )
+        self.assertEqual(
+            response.data["results"][0]["session_id"], "cs_test_1"
+        )
 
     def test_admin_user_can_see_all_global_payments(self):
         self.client.force_authenticate(user=self.admin_user)
         response = self.client.get(PAYMENTS_URL)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)
+        self.assertEqual(len(response.data["results"]), 2)
 
     def test_regular_user_cannot_retrieve_other_users_payment_detail(self):
         self.client.force_authenticate(user=self.user1)

@@ -1,15 +1,11 @@
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import (
-    OpenApiParameter,
-    extend_schema,
-    extend_schema_view,
-)
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from borrowings import services
+from borrowings.filters import BorrowingFilter
 from borrowings.models import Borrowing
 from borrowings.serializers import (
     BorrowingCreateSerializer,
@@ -25,27 +21,6 @@ from borrowings.serializers import (
             "own, while Admins get a global view. Supports filtering by "
             "`user_id` and `is_active`."
         ),
-        parameters=[
-            OpenApiParameter(
-                name="is_active",
-                type=OpenApiTypes.STR,
-                location=OpenApiParameter.QUERY,
-                description=(
-                    "Filter by active status: 'true' (not returned) "
-                    "or 'false' (returned)."
-                ),
-                required=False,
-            ),
-            OpenApiParameter(
-                name="user_id",
-                type=OpenApiTypes.INT,
-                location=OpenApiParameter.QUERY,
-                description=(
-                    "[ADMIN ONLY] Filter borrowings by aspecific User ID."
-                ),
-                required=False,
-            ),
-        ],
     ),
     retrieve=extend_schema(
         summary="Get borrowing details",
@@ -80,24 +55,15 @@ class BorrowingViewSet(
 ):
     permission_classes = (IsAuthenticated,)
 
+    filterset_class = BorrowingFilter
+
     def get_queryset(self):
-        queryset = Borrowing.objects.select_related("book", "user")
-
+        queryset = Borrowing.objects.select_related(
+            "book", "user"
+        ).prefetch_related("payments")
         if not self.request.user.is_staff:
-            return queryset.filter(user=self.request.user)
-        else:
-            user_id = self.request.query_params.get("user_id")
-            if user_id:
-                queryset = queryset.filter(user_id=user_id)
-
-        is_active = self.request.query_params.get("is_active")
-        if is_active is not None:
-            is_active_bool = is_active.lower() in ("true", "1")
-            queryset = queryset.filter(
-                actual_return_date__isnull=is_active_bool
-            )
-
-        return queryset
+            queryset = queryset.filter(user=self.request.user)
+        return queryset.order_by("-borrow_date", "-id")
 
     def get_serializer_class(self):
         if self.action in ("list", "retrieve", "return_book"):

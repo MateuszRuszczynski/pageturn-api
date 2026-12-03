@@ -1,3 +1,5 @@
+from datetime import date
+
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
@@ -5,6 +7,7 @@ from rest_framework.test import APIClient, APITestCase
 
 from books.models import Book
 from books.serializers import BookSerializer
+from borrowings.models import Borrowing
 
 BOOKS_URL = reverse("api:book-list")
 
@@ -30,7 +33,7 @@ class PublicBookApiTests(APITestCase):
         serializer = BookSerializer(books, many=True)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data, serializer.data)
+        self.assertEqual(response.data["results"], serializer.data)
 
     def test_retrieve_single_book_details_success(self):
         url = detail_url(self.book.id)
@@ -114,3 +117,26 @@ class PrivateAdminBookApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Book.objects.filter(id=self.book.id).exists())
+
+
+class BookDeleteProtectionTests(APITestCase):
+    def test_book_with_borrowings_cannot_be_deleted(self):
+        admin = get_user_model().objects.create_superuser(
+            email="admin@library.com", password="AdminPassword123!"
+        )
+        book = Book.objects.create(
+            title="Dune",
+            author="Frank Herbert",
+            cover="SOFT",
+            inventory=1,
+            daily_fee="3.50",
+        )
+        Borrowing.objects.create(
+            user=admin, book=book, expected_return_date=date.today()
+        )
+        self.client.force_authenticate(user=admin)
+
+        response = self.client.delete(detail_url(book.id))
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertTrue(Book.objects.filter(pk=book.pk).exists())

@@ -69,16 +69,18 @@ class BorrowingApiTests(APITestCase):
         response = self.client.get(BORROWINGS_URL)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["id"], self.borrowing_user1.id)
-        self.assertEqual(response.data[0]["user"], self.user1.email)
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertEqual(
+            response.data["results"][0]["id"], self.borrowing_user1.id
+        )
+        self.assertEqual(response.data["results"][0]["user"], self.user1.email)
 
     def test_admin_user_sees_all_global_borrowings(self):
         self.client.force_authenticate(user=self.admin_user)
         response = self.client.get(BORROWINGS_URL)
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 2)
+        self.assertEqual(len(response.data["results"]), 2)
 
     def test_regular_user_cannot_retrieve_other_users_borrowing_detail(self):
         self.client.force_authenticate(user=self.user1)
@@ -122,20 +124,36 @@ class BorrowingApiTests(APITestCase):
         response_active = self.client.get(
             BORROWINGS_URL, {"is_active": "true"}
         )
-        self.assertEqual(len(response_active.data), 2)
+        self.assertEqual(len(response_active.data["results"]), 2)
 
         response_inactive = self.client.get(
             BORROWINGS_URL, {"is_active": "false"}
         )
-        self.assertEqual(len(response_inactive.data), 1)
+        self.assertEqual(len(response_inactive.data["results"]), 1)
+
+    def test_regular_user_cannot_use_user_id_filter(self):
+        self.client.force_authenticate(user=self.user1)
+
+        response = self.client.get(BORROWINGS_URL, {"user_id": self.user2.id})
+
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertEqual(response.data["results"][0]["user"], self.user1.email)
+
+    def test_list_is_paginated(self):
+        self.client.force_authenticate(user=self.admin_user)
+
+        response = self.client.get(BORROWINGS_URL)
+
+        self.assertEqual(response.data["count"], 2)
+        self.assertIn("results", response.data)
 
     def test_admin_can_filter_by_user_id(self):
         self.client.force_authenticate(user=self.admin_user)
 
         response = self.client.get(BORROWINGS_URL, {"user_id": self.user2.id})
 
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["user"], self.user2.email)
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertEqual(response.data["results"][0]["user"], self.user2.email)
 
 
 class BorrowingReturnFineTests(TestCase):
