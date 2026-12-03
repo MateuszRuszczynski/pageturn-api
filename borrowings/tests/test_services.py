@@ -11,8 +11,10 @@ from books.models import Book
 from borrowings import notifications, services
 from borrowings.models import Borrowing
 from borrowings.tasks import (
+    TELEGRAM_MESSAGE_LIMIT,
     check_overdue_borrowings,
     send_telegram_notification_task,
+    split_report,
 )
 from payments.models import Payment
 
@@ -123,6 +125,19 @@ class ReturnBookTests(BaseServiceTest):
         borrowing.refresh_from_db()
         return borrowing
 
+    @patch(STRIPE, return_value={})
+    def test_return_date_comes_from_local_date(self, stripe):
+        borrowing = self._overdue_borrowing(days_late=1)
+        returned_on = date.today() + timedelta(days=1)
+
+        with patch(
+            "borrowings.services.timezone.localdate",
+            return_value=returned_on,
+        ):
+            result = services.return_book(borrowing)
+
+        self.assertEqual(result.actual_return_date, returned_on)
+
     @patch(STRIPE, return_value=STRIPE_OK)
     def test_fine_gets_stripe_session(self, stripe):
         borrowing = self._overdue_borrowing(days_late=4)
@@ -214,6 +229,52 @@ class OverdueTaskTests(BaseServiceTest):
         message = task.delay.call_args.args[0]
         self.assertEqual(message.count("OVERDUE BORROWINGS ALERT"), 1)
         self.assertEqual(message.count("<b>User:</b>"), 3)
+
+    def test_split_report_keeps_short_report_in_one_message(self):
+        self.assertEqual(split_report("H\n", ["a", "b"]), ["H\nab"])
+
+    def test_split_report_respects_message_limit(self):
+        entries = ["x" * 1000 for _ in range(10)]
+
+        messages = split_report("H\n", entries)
+
+        self.assertGreater(len(messages), 1)
+        self.assertTrue(
+            all(len(m) <= TELEGRAM_MESSAGE_LIMIT for m in messages)
+        )
+        self.assertEqual("".join(messages), "H\n" + "".join(entries))
+
+    @patch("borrowings.tasks.send_telegram_notification_task")
+    def test_large_report_is_sent_in_several_messages(self, task):
+        for i in range(60):
+            user = get_user_model().objects.create_user(
+                email=f"{'u' * 60}{i}@example.com", password="Password123!"
+            )
+            book = Book.objects.create(
+                title="T" * 100,
+                author="A",
+                cover="HARD",
+                inventory=1,
+                daily_fee=Decimal("1.00"),
+            )
+            b = Borrowing.objects.create(
+                user=user, book=book, expected_return_date=self.due
+            )
+            Borrowing.objects.filter(pk=b.pk).update(
+                borrow_date=date.today() - timedelta(days=9),
+                expected_return_date=date.today() - timedelta(days=2),
+            )
+
+        check_overdue_borrowings()
+
+        messages = [call.args[0] for call in task.delay.call_args_list]
+        self.assertGreater(len(messages), 1)
+        self.assertTrue(
+            all(len(m) <= TELEGRAM_MESSAGE_LIMIT for m in messages)
+        )
+        self.assertEqual(
+            sum(m.count("OVERDUE BORROWINGS ALERT") for m in messages), 1
+        )
 
     @patch("borrowings.tasks.send_telegram_notification_task")
     def test_report_escapes_user_data(self, task):
@@ -343,7 +404,10 @@ class UnsettledPaymentsBorrowTests(BaseServiceTest):
     @patch(STRIPE, return_value=STRIPE_OK)
     def test_expired_payment_does_not_block_new_borrowing(self, stripe, task):
         old = Borrowing.objects.create(
-            user=self.user, book=self.book, expected_return_date=self.due
+            user=self.user,
+            book=self.book,
+            expected_return_date=self.due,
+            actual_return_date=date.today(),
         )
         Payment.objects.create(
             status=Payment.StatusChoices.EXPIRED,
@@ -363,3 +427,58 @@ class UnsettledPaymentsBorrowTests(BaseServiceTest):
 
         payment = borrowing.payments.get()
         self.assertEqual(payment.session_id, "cs_1")
+
+
+class DuplicateBorrowingTests(BaseServiceTest):
+    @patch(TASK)
+    @patch(STRIPE, return_value=STRIPE_OK)
+    def test_same_book_cannot_be_borrowed_twice_at_once(self, stripe, task):
+        self.book.inventory = 5
+        self.book.save()
+        services.borrow_book(self.user, self.book, self.due)
+        Payment.objects.update(status=Payment.StatusChoices.PAID)
+
+        with self.assertRaises(ValidationError) as ctx:
+            services.borrow_book(self.user, self.book, self.due)
+
+        self.assertIn("book", ctx.exception.detail)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.inventory, 4)
+        self.assertEqual(Borrowing.objects.count(), 1)
+
+    @patch(TASK)
+    @patch(STRIPE, return_value=STRIPE_OK)
+    def test_book_can_be_borrowed_again_after_return(self, stripe, task):
+        self.book.inventory = 5
+        self.book.save()
+        first = services.borrow_book(self.user, self.book, self.due)
+        Payment.objects.update(status=Payment.StatusChoices.PAID)
+        services.return_book(first)
+
+        second = services.borrow_book(self.user, self.book, self.due)
+
+        self.assertNotEqual(first.pk, second.pk)
+
+    @patch(TASK)
+    @patch(STRIPE, return_value=STRIPE_OK)
+    def test_another_user_can_borrow_the_same_book(self, stripe, task):
+        self.book.inventory = 5
+        self.book.save()
+        other = get_user_model().objects.create_user(
+            email="other@library.com", password="Password123!"
+        )
+        services.borrow_book(self.user, self.book, self.due)
+
+        borrowing = services.borrow_book(other, self.book, self.due)
+
+        self.assertEqual(borrowing.user, other)
+
+    def test_database_rejects_duplicate_active_borrowing(self):
+        Borrowing.objects.create(
+            user=self.user, book=self.book, expected_return_date=self.due
+        )
+
+        with self.assertRaises(IntegrityError):
+            Borrowing.objects.create(
+                user=self.user, book=self.book, expected_return_date=self.due
+            )

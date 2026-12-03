@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from books.models import Book
@@ -77,6 +78,13 @@ def borrow_book(user, book: Book, expected_return_date: date, request=None):
                 }
             )
 
+        if Borrowing.objects.filter(
+            user=user, book=book, actual_return_date__isnull=True
+        ).exists():
+            raise ValidationError(
+                {"book": "You have already borrowed this book."}
+            )
+
         locked_book = Book.objects.select_for_update().get(pk=book.pk)
         if locked_book.inventory <= 0:
             raise ValidationError(
@@ -128,7 +136,7 @@ def borrow_book(user, book: Book, expected_return_date: date, request=None):
 
 
 def return_book(borrowing: Borrowing, request=None) -> Borrowing:
-    today = date.today()
+    today = timezone.localdate()
     fine_payment = None
 
     with transaction.atomic():
