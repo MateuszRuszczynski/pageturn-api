@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -11,6 +12,14 @@ from borrowings.serializers import (
 )
 
 
+@patch(
+    "borrowings.services.create_stripe_checkout_session",
+    return_value={
+        "session_url": "https://stripe.test/s",
+        "session_id": "cs_1",
+    },
+)
+@patch("borrowings.services.send_telegram_notification_task")
 class BorrowingSerializerTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -35,7 +44,7 @@ class BorrowingSerializerTests(TestCase):
             data=data, context=self._get_serializer_context()
         )
 
-    def test_read_serializer_outputs_detailed_nested_data(self):
+    def test_read_serializer_outputs_detailed_nested_data(self, *mocks):
         from borrowings.models import Borrowing
 
         borrowing = Borrowing.objects.create(
@@ -49,7 +58,9 @@ class BorrowingSerializerTests(TestCase):
         self.assertEqual(serializer.data["book"]["title"], "Dune")
         self.assertEqual(serializer.data["user"], "patron@library.com")
 
-    def test_create_serializer_automatically_sets_default_return_date(self):
+    def test_create_serializer_automatically_sets_default_return_date(
+        self, *mocks
+    ):
         payload = {
             "book": self.book.id,
         }
@@ -62,7 +73,7 @@ class BorrowingSerializerTests(TestCase):
 
         self.assertEqual(borrowing.expected_return_date, expected_default_date)
 
-    def test_create_serializer_fails_when_book_out_of_stock(self):
+    def test_create_serializer_fails_when_book_out_of_stock(self, *mocks):
         self.book.inventory = 0
         self.book.save()
 
@@ -75,7 +86,9 @@ class BorrowingSerializerTests(TestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("book", serializer.errors)
 
-    def test_create_serializer_fails_for_past_expected_return_date(self):
+    def test_create_serializer_fails_for_past_expected_return_date(
+        self, *mocks
+    ):
         past_date = date.today() - timedelta(days=2)
         payload = {
             "book": self.book.id,
@@ -87,7 +100,7 @@ class BorrowingSerializerTests(TestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("expected_return_date", serializer.errors)
 
-    def test_create_serializer_decrements_book_inventory_by_one(self):
+    def test_create_serializer_decrements_book_inventory_by_one(self, *mocks):
         payload = {
             "book": self.book.id,
             "expected_return_date": date.today() + timedelta(days=5),

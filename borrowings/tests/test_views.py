@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
@@ -86,7 +87,7 @@ class BorrowingApiTests(APITestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
-    @patch("borrowings.views.create_stripe_checkout_session")
+    @patch("borrowings.services.create_stripe_checkout_session")
     def test_create_borrowing_endpoint_attaches_current_user_automatically(
         self, mock_stripe
     ):
@@ -118,10 +119,14 @@ class BorrowingApiTests(APITestCase):
             user=self.user1,
         )
 
-        response_active = self.client.get(BORROWINGS_URL, {"is_active": "true"})
+        response_active = self.client.get(
+            BORROWINGS_URL, {"is_active": "true"}
+        )
         self.assertEqual(len(response_active.data), 2)
 
-        response_inactive = self.client.get(BORROWINGS_URL, {"is_active": "false"})
+        response_inactive = self.client.get(
+            BORROWINGS_URL, {"is_active": "false"}
+        )
         self.assertEqual(len(response_inactive.data), 1)
 
     def test_admin_can_filter_by_user_id(self):
@@ -165,7 +170,7 @@ class BorrowingReturnFineTests(TestCase):
             "api:borrowing-return-book", kwargs={"pk": self.borrowing.id}
         )
 
-    @patch("borrowings.views.create_stripe_checkout_session")
+    @patch("borrowings.services.create_stripe_checkout_session")
     def test_return_book_overdue_calculates_fine_correctly(self, mock_stripe):
         mock_stripe.return_value = {
             "session_url": "https://checkout.stripe.com/c/pay/test_fine_session",
@@ -188,19 +193,23 @@ class BorrowingReturnFineTests(TestCase):
         payment = Payment.objects.get(
             borrowing=self.borrowing, type=Payment.TypeChoices.FINE
         )
-        expected_fine = Decimal("5") * self.book.daily_fee * Decimal("2.0")
+        expected_fine = (
+            Decimal("5") * self.book.daily_fee * settings.FINE_MULTIPLIER
+        )
 
         self.assertEqual(payment.money_to_pay, expected_fine)
         self.assertEqual(payment.status, Payment.StatusChoices.PENDING)
 
-    @patch("borrowings.views.create_stripe_checkout_session")
+    @patch("borrowings.services.create_stripe_checkout_session")
     def test_return_book_on_time_does_not_create_fine(self, mock_stripe):
         on_time_borrowing = Borrowing.objects.create(
             expected_return_date=date.today() + timedelta(days=2),
             book=self.book,
             user=self.user,
         )
-        url = reverse("api:borrowing-return-book", kwargs={"pk": on_time_borrowing.id})
+        url = reverse(
+            "api:borrowing-return-book", kwargs={"pk": on_time_borrowing.id}
+        )
 
         response = self.client.post(url)
 
