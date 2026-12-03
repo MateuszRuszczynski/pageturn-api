@@ -77,6 +77,10 @@ borrowings.models  <--  payments.models  <--  payments.services  <--  borrowings
 * `payments.services` and `payments.tasks` operate on `Payment` only: Stripe sessions, expiry, renewal, webhook events.
 * `borrowings.services` is the orchestration layer: it reserves the copy, creates the `Payment`, asks `payments.services` for a Stripe session and rolls back if that fails.
 
+### Multi-stage Docker image
+
+The `Dockerfile` builds dependencies into a virtualenv in a `builder` stage and copies only that and the code into the final image, with no compiler or build packages. Image size: **867 MB → 409 MB**.
+
 ## ⚙️ Quick Start & Installation
 
 ### Installation
