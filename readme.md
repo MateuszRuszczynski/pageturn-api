@@ -32,7 +32,7 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 
 * **Users & Authentication:** Custom user model using `email` as the primary identifier. Secure JWT-based authentication (Access/Refresh tokens) via SimpleJWT.
 * **Books Management:** Full CRUD operations for library books with inventory tracking and role-based permissions (Admin-only management, read-only for public).
-* **Borrowings System:** Dynamic checkout process. Validates current book availability, updates inventory atomically, and calculates exact expected return dates.
+* **Borrowings System:** Dynamic checkout process. A user can hold only one active borrowing of a given book. Validates current book availability, updates inventory atomically, and calculates exact expected return dates.
 * **Stripe Payment Integration:** Automated Stripe checkout session generation for regular rentals and fine management. Includes a robust local verification workflow for payment success/cancellation.
 * **Overdue Fines:** When an overdue book is returned, a fine (`overdue days × daily fee × FINE_MULTIPLIER`, default `2.0`, configurable via env) is created together with its own Stripe checkout session. A Celery Beat task runs every morning and sends a Telegram report of all overdue borrowings.
 * **Telegram Notifications:** Real-time messages sent directly to a specified Telegram channel/chat when a new borrowing is created (sent asynchronously via Celery after the transaction commits) and in the daily overdue report.
@@ -49,7 +49,7 @@ List endpoints are paginated (`?page=N`, 10 items per page).
 
 ### Primary Endpoint Modules
 * `/api/users/` — Registration (`POST /`), profile (`me/`), and JWT token pair (`token/`, `token/refresh/`).
-* `/api/books/` — Catalog browsability and administrative asset management.
+* `/api/books/` — Catalog browsability and administrative asset management. Filter with `?title=`, `?author=` (case-insensitive contains), `?cover=Hardcover|Softcover` and `?available=true|false`.
 * `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`). Filter with `?is_active=true|false` and, for admins, `?user_id=`.
 * `/api/payments/` — Payment history, `POST {id}/renew/` (new Stripe session for an expired payment or one whose session could not be created), the `success/` and `cancel/` endpoints Stripe redirects the user to, and `POST webhook/` for Stripe events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`) verified with `STRIPE_WEBHOOK_SECRET`.
 * `/health/` — Liveness/readiness check of the database and cache (HTTP 503 when one is down).
@@ -61,6 +61,21 @@ Throttling: `100/hour` anonymous, `1000/hour` authenticated, `10/min` on `token/
 Design note: the Stripe session is created after the borrowing transaction commits, so no database transaction or row lock is held during an external API call. If session creation fails, the borrowing is removed and the copy returned to stock (compensation). Session creation uses a Stripe idempotency key per payment.
 
 ---
+
+## 🧭 Design Decisions
+
+### Dependencies between `borrowings` and `payments`
+
+The two apps depend on each other, but the module imports form a one-way chain with no import cycle:
+
+```
+borrowings.models  <--  payments.models  <--  payments.services  <--  borrowings.services
+                                                                      (borrow_book, return_book)
+```
+
+* `payments.models.Payment` has a foreign key to `Borrowing`, so `payments` knows about the borrowing data model and nothing else about borrowings.
+* `payments.services` and `payments.tasks` operate on `Payment` only: Stripe sessions, expiry, renewal, webhook events.
+* `borrowings.services` is the orchestration layer: it reserves the copy, creates the `Payment`, asks `payments.services` for a Stripe session and rolls back if that fails.
 
 ## ⚙️ Quick Start & Installation
 
