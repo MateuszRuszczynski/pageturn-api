@@ -47,10 +47,12 @@ Once the application is running, you can access the interactive documentation at
 * **Swagger UI:** `http://localhost:8000/api/doc/swagger/`
 * **ReDoc:** `http://localhost:8000/api/doc/redoc/`
 
+List endpoints are paginated (`?page=N`, 10 items per page).
+
 ### Primary Endpoint Modules
 * `/api/users/` — Registration, profiles, and JWT token pairs (`/token/`, `/token/refresh/`).
 * `/api/books/` — Catalog browsability and administrative asset management.
-* `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`).
+* `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`). Filter with `?is_active=true|false` and, for admins, `?user_id=`.
 * `/api/payments/` — Stripe ledger logging, transaction history, and webhook success/cancel routing.
 
 ---
@@ -73,6 +75,9 @@ docker-compose up --build
 # Populate the datebase with sample data
 docker compose exec web python manage.py loaddata initial_data.json
 
+# Set a password for the sample user reader@library.com (the fixture hash is a placeholder)
+docker compose exec web python manage.py changepassword reader@library.com
+
 # Create an administrator account to access locked endpoints
 docker compose exec web python manage.py createsuperuser
 ```
@@ -86,6 +91,7 @@ docker compose -f docker-compose.prod.yml up --build -d
 
 ### Tests and linting
 ```bash
+pip install -r requirements-dev.txt
 ruff check . && ruff format --check .
 python manage.py test
 ```
