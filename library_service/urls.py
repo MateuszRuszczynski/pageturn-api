@@ -26,6 +26,7 @@ from rest_framework import routers
 
 from books.views import BookViewSet
 from borrowings.views import BorrowingViewSet
+from library_service.views import health
 from payments.views import PaymentViewSet
 
 router = routers.DefaultRouter()
@@ -36,6 +37,7 @@ router.register("payments", PaymentViewSet, basename="payment")
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("health/", health, name="health"),
     path("api/", include((router.urls, "api"), namespace="api")),
     path("api/users/", include("users.urls", namespace="user")),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
