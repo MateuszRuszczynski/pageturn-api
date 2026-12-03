@@ -20,29 +20,23 @@ class BookSerializerTests(TestCase):
             serializer.validated_data["title"], self.valid_payload["title"]
         )
 
-    def test_serializer_validation_fails_lowercase_title(self):
-        invalid_payload = self.valid_payload.copy()
-        invalid_payload["title"] = "the Hobbit"
+    def test_serializer_accepts_numeric_title(self):
+        payload = {**self.valid_payload, "title": "1984"}
 
-        serializer = BookSerializer(data=invalid_payload)
-        self.assertFalse(serializer.is_valid())
-        self.assertIn("title", serializer.errors)
+        serializer = BookSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
 
-    def test_serializer_validation_fails_lowercase_author(self):
-        invalid_payload = self.valid_payload.copy()
-        invalid_payload["author"] = "J.R.R. tolkien"
+    def test_serializer_accepts_single_name_author(self):
+        payload = {**self.valid_payload, "author": "Homer"}
 
-        serializer = BookSerializer(data=invalid_payload)
-        self.assertFalse(serializer.is_valid())
-        self.assertIn("author", serializer.errors)
+        serializer = BookSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
 
-    def test_serializer_validation_fails_missing_surname(self):
-        invalid_payload = self.valid_payload.copy()
-        invalid_payload["author"] = "Andrzej"
+    def test_serializer_accepts_lowercase_particle_in_author(self):
+        payload = {**self.valid_payload, "author": "Ludwig van Beethoven"}
 
-        serializer = BookSerializer(data=invalid_payload)
-        self.assertFalse(serializer.is_valid())
-        self.assertIn("author", serializer.errors)
+        serializer = BookSerializer(data=payload)
+        self.assertTrue(serializer.is_valid(), serializer.errors)
 
     def test_serializer_validation_fails_negative_inventory(self):
         invalid_payload = self.valid_payload.copy()

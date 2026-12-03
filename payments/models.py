@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from borrowings.models import Borrowing
@@ -25,6 +26,7 @@ class Payment(models.Model):
     session_url = models.URLField(max_length=1024, null=True, blank=True)
     session_id = models.CharField(max_length=255, null=True, blank=True)
     money_to_pay = models.DecimalField(max_digits=10, decimal_places=2)
+    expires_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -36,7 +38,8 @@ class Payment(models.Model):
 
     def __str__(self):
         payment_id = self.id if self.id else "New"
+        currency = settings.PAYMENT_CURRENCY.upper()
         return (
             f"Payment {payment_id}: {self.type} - "
-            f"{self.status} - {self.money_to_pay} USD"
+            f"{self.status} - {self.money_to_pay} {currency}"
         )

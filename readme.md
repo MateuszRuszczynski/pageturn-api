@@ -18,7 +18,7 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 
 * **Backend:** Python 3.11 / Django / Django REST Framework (DRF)
 * **Database:** PostgreSQL (production-ready relational storage)
-* **Caching & Broker:** Redis
+* **Caching, Throttling & Broker:** Redis (Celery broker, Django cache backing DRF throttling)
 * **Asynchronous Tasks:** Celery + Celery Beat (daily overdue report)
 * **Notifications:** Telegram Bot API
 * **Payment Gateway:** Stripe API Integration
@@ -32,7 +32,7 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 
 * **Users & Authentication:** Custom user model using `email` as the primary identifier. Secure JWT-based authentication (Access/Refresh tokens) via SimpleJWT.
 * **Books Management:** Full CRUD operations for library books with inventory tracking and role-based permissions (Admin-only management, read-only for public).
-* **Borrowings System:** Dynamic checkout process. Validates current book availability, updates inventory atomically, and calculates exact expected return dates.
+* **Borrowings System:** Dynamic checkout process. A user can hold only one active borrowing of a given book. Validates current book availability, updates inventory atomically, and calculates exact expected return dates (default 14 days, at most 30).
 * **Stripe Payment Integration:** Automated Stripe checkout session generation for regular rentals and fine management. Includes a robust local verification workflow for payment success/cancellation.
 * **Overdue Fines:** When an overdue book is returned, a fine (`overdue days × daily fee × FINE_MULTIPLIER`, default `2.0`, configurable via env) is created together with its own Stripe checkout session. A Celery Beat task runs every morning and sends a Telegram report of all overdue borrowings.
 * **Telegram Notifications:** Real-time messages sent directly to a specified Telegram channel/chat when a new borrowing is created (sent asynchronously via Celery after the transaction commits) and in the daily overdue report.
@@ -49,11 +49,33 @@ List endpoints are paginated (`?page=N`, 10 items per page).
 
 ### Primary Endpoint Modules
 * `/api/users/` — Registration (`POST /`), profile (`me/`), and JWT token pair (`token/`, `token/refresh/`).
-* `/api/books/` — Catalog browsability and administrative asset management.
+* `/api/books/` — Catalog browsability and administrative asset management. Filter with `?title=`, `?author=` (case-insensitive contains), `?cover=Hardcover|Softcover` and `?available=true|false`.
 * `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`). Filter with `?is_active=true|false` and, for admins, `?user_id=`.
-* `/api/payments/` — Payment history, plus the `success/` and `cancel/` endpoints Stripe redirects the user to after checkout (success is verified against the Stripe API; there is no webhook).
+* `/api/payments/` — Payment history, `POST {id}/renew/` (new Stripe session for an expired payment or one whose session could not be created), the `success/` and `cancel/` endpoints Stripe redirects the user to, and `POST webhook/` for Stripe events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`) verified with `STRIPE_WEBHOOK_SECRET`.
+* `/health/` — Liveness/readiness check of the database and cache (HTTP 503 when one is down).
+
+Stripe sessions expire after `STRIPE_SESSION_TTL_MINUTES`. A Celery Beat task runs every 15 minutes and verifies overdue sessions with Stripe: paid ones become `PAID`, the rest `EXPIRED`. Pending payments and expired fines block new borrowings until paid or renewed; expired rentals do not.
+
+Throttling: `100/hour` anonymous, `1000/hour` authenticated, `10/min` on `token/` and `token/refresh/`, `20/hour` on registration, `30/min` on `payments/success/`.
+
+Design note: the Stripe session is created after the borrowing transaction commits, so no database transaction or row lock is held during an external API call. If session creation fails, the borrowing is removed and the copy returned to stock (compensation). Session creation uses a Stripe idempotency key per payment.
 
 ---
+
+## 🧭 Design Decisions
+
+### Dependencies between `borrowings` and `payments`
+
+The two apps depend on each other, but the module imports form a one-way chain with no import cycle:
+
+```
+borrowings.models  <--  payments.models  <--  payments.services  <--  borrowings.services
+                                                                      (borrow_book, return_book)
+```
+
+* `payments.models.Payment` has a foreign key to `Borrowing`, so `payments` knows about the borrowing data model and nothing else about borrowings.
+* `payments.services` and `payments.tasks` operate on `Payment` only: Stripe sessions, expiry, renewal, webhook events.
+* `borrowings.services` is the orchestration layer: it reserves the copy, creates the `Payment`, asks `payments.services` for a Stripe session and rolls back if that fails.
 
 ## ⚙️ Quick Start & Installation
 
@@ -76,6 +98,10 @@ cp .env.sample .env
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | PostgreSQL connection. |
 | `CELERY_BROKER_URL` | Redis URL used by Celery (default `redis://redis:6379/0`). |
 | `STRIPE_SECRET_KEY` | Stripe secret key. Without it, creating a borrowing with a payment fails and is rolled back. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook endpoint. Without it `payments/webhook/` returns 503. For local development run `stripe listen --forward-to localhost:8000/api/payments/webhook/`. |
+| `STRIPE_SESSION_TTL_MINUTES` | Checkout session lifetime, 30-1440 (default `1380`). |
+| `REDIS_CACHE_URL` | Redis URL for the Django cache (default: in-process cache). |
+| `DJANGO_SECURE_SSL` | `1` enables HTTPS redirect, HSTS, secure cookies and trusts `X-Forwarded-Proto`. Use behind a TLS-terminating proxy. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram bot credentials. Without them notifications are skipped with a warning. |
 | `FINE_MULTIPLIER` | Overdue fine multiplier (default `2.0`). |
 ### Build & Run
@@ -97,7 +123,7 @@ The API will be available at http://localhost:8000.
 The Celery worker and Celery Beat start together with the stack. The overdue report is sent every day at 08:00 (Europe/Warsaw).
 
 `docker-compose.yml` is a **development** stack (`runserver`, source bind-mounted).
-For a production-like stack (gunicorn, no bind mounts, DB/Redis not exposed):
+For a production-like stack (gunicorn, static files served by WhiteNoise, a one-off `migrate` service, healthchecks, non-root containers, DB/Redis not exposed):
 ```bash
 docker compose -f docker-compose.prod.yml up --build -d
 ```

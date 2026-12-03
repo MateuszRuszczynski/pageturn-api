@@ -15,6 +15,13 @@ COPY requirements.txt .
 RUN pip install --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+RUN useradd --create-home --uid 1000 app
+
+COPY --chown=app:app . .
+
+RUN DJANGO_SECRET_KEY=build-only python manage.py collectstatic --noinput && \
+    chown -R app:app /app/staticfiles
+
+USER app
 
 EXPOSE 8000

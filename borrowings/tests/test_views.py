@@ -220,9 +220,16 @@ class BorrowingReturnFineTests(TestCase):
 
     @patch("borrowings.services.create_stripe_checkout_session")
     def test_return_book_on_time_does_not_create_fine(self, mock_stripe):
+        other_book = Book.objects.create(
+            title="Other Book",
+            author="Author",
+            inventory=5,
+            daily_fee=Decimal("2.50"),
+            cover="HARD",
+        )
         on_time_borrowing = Borrowing.objects.create(
             expected_return_date=date.today() + timedelta(days=2),
-            book=self.book,
+            book=other_book,
             user=self.user,
         )
         url = reverse(

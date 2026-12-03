@@ -1,12 +1,15 @@
 import stripe
+from django.conf import settings
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 
 from payments.models import Payment
 from payments.serializers import PaymentSerializer
+from payments.services import handle_stripe_event, renew_payment_session
 
 
 @extend_schema_view(
@@ -34,6 +37,7 @@ class PaymentViewSet(
 ):
     serializer_class = PaymentSerializer
     permission_classes = (IsAuthenticated,)
+    throttle_scope = None
 
     def get_queryset(self):
         queryset = Payment.objects.order_by("-id").select_related(
@@ -49,6 +53,8 @@ class PaymentViewSet(
         url_path="success",
         permission_classes=[AllowAny],
         authentication_classes=[],
+        throttle_classes=[ScopedRateThrottle],
+        throttle_scope="payment_verify",
     )
     def success(self, request):
         session_id = request.query_params.get("session_id")
@@ -98,3 +104,63 @@ class PaymentViewSet(
     )
     def cancel(self, request):
         return Response({"detail": "Payment process was paused or cancelled."})
+
+    @extend_schema(
+        summary="Renew a payment session",
+        description=(
+            "Create a new Stripe checkout session for an expired payment "
+            "or for a payment whose session could not be created."
+        ),
+    )
+    @action(methods=["POST"], detail=True, url_path="renew")
+    def renew(self, request, pk=None):
+        payment = self.get_object()
+
+        renewable = payment.status == Payment.StatusChoices.EXPIRED or (
+            payment.status == Payment.StatusChoices.PENDING
+            and not payment.session_url
+        )
+        if not renewable:
+            return Response(
+                {"detail": "This payment does not need a new session."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not renew_payment_session(payment, request):
+            return Response(
+                {"detail": "Could not create a Stripe session."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+        return Response(self.get_serializer(payment).data)
+
+    @extend_schema(exclude=True)
+    @action(
+        methods=["POST"],
+        detail=False,
+        url_path="webhook",
+        permission_classes=[AllowAny],
+        authentication_classes=[],
+        throttle_classes=[],
+    )
+    def webhook(self, request):
+        if not settings.STRIPE_WEBHOOK_SECRET:
+            return Response(
+                {"detail": "Webhook is not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        try:
+            event = stripe.Webhook.construct_event(
+                request.body,
+                request.META.get("HTTP_STRIPE_SIGNATURE", ""),
+                settings.STRIPE_WEBHOOK_SECRET,
+            )
+        except (ValueError, stripe.SignatureVerificationError):
+            return Response(
+                {"detail": "Invalid payload or signature."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        handle_stripe_event(event)
+        return Response(status=status.HTTP_200_OK)

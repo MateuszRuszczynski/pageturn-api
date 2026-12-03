@@ -1,17 +1,23 @@
 import logging
 from datetime import date
 from decimal import Decimal
+from html import escape
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import F
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from books.models import Book
 from borrowings.models import Borrowing
 from borrowings.tasks import send_telegram_notification_task
 from payments.models import Payment
-from payments.services import create_stripe_checkout_session
+from payments.services import (
+    create_stripe_checkout_session,
+    has_unsettled_payments,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +49,8 @@ def _attach_stripe_session(payment: Payment, request) -> bool:
 
     payment.session_url = stripe_data.get("session_url")
     payment.session_id = stripe_data.get("session_id")
-    payment.save(update_fields=["session_url", "session_id"])
+    payment.expires_at = stripe_data.get("expires_at")
+    payment.save(update_fields=["session_url", "session_id", "expires_at"])
     return True
 
 
@@ -59,6 +66,25 @@ def _notify_on_commit(message: str) -> None:
 
 def borrow_book(user, book: Book, expected_return_date: date, request=None):
     with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=user.pk)
+        if has_unsettled_payments(user):
+            raise ValidationError(
+                {
+                    "non_field_errors": [
+                        "You cannot borrow new books because you have "
+                        "unpaid payments or fines. "
+                        "Please settle your pending balances first."
+                    ]
+                }
+            )
+
+        if Borrowing.objects.filter(
+            user=user, book=book, actual_return_date__isnull=True
+        ).exists():
+            raise ValidationError(
+                {"book": "You have already borrowed this book."}
+            )
+
         locked_book = Book.objects.select_for_update().get(pk=book.pk)
         if locked_book.inventory <= 0:
             raise ValidationError(
@@ -100,16 +126,17 @@ def borrow_book(user, book: Book, expected_return_date: date, request=None):
         )
 
     _notify_on_commit(
-        f"🚀 *New Borrowing Created!*\n\n"
-        f"• *User ID:* {user.id}\n"
-        f"• *Book:* '{locked_book.title}' by {locked_book.author}\n"
-        f"• *Expected Return:* {borrowing.expected_return_date}"
+        f"🚀 <b>New Borrowing Created!</b>\n\n"
+        f"• <b>User ID:</b> {user.id}\n"
+        f"• <b>Book:</b> '{escape(locked_book.title)}' "
+        f"by {escape(locked_book.author)}\n"
+        f"• <b>Expected Return:</b> {borrowing.expected_return_date}"
     )
     return borrowing
 
 
 def return_book(borrowing: Borrowing, request=None) -> Borrowing:
-    today = date.today()
+    today = timezone.localdate()
     fine_payment = None
 
     with transaction.atomic():

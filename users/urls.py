@@ -5,10 +5,6 @@ from drf_spectacular.utils import (
     OpenApiResponse,
     extend_schema,
 )
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-)
 
 from . import views
 
@@ -61,7 +57,7 @@ app_name = "user"
         )
     ],
 )
-class DecoratedTokenObtainPairView(TokenObtainPairView):
+class DecoratedTokenObtainPairView(views.ThrottledTokenObtainPairView):
     pass
 
 
@@ -107,7 +103,7 @@ class DecoratedTokenObtainPairView(TokenObtainPairView):
         )
     ],
 )
-class DecoratedTokenRefreshView(TokenRefreshView):
+class DecoratedTokenRefreshView(views.ThrottledTokenRefreshView):
     pass
 
 

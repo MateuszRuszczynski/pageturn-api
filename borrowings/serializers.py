@@ -1,12 +1,13 @@
-from datetime import date, timedelta
+from datetime import timedelta
 
+from django.conf import settings
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 
 from books.serializers import BookSerializer
 from borrowings.models import Borrowing
 from borrowings.services import borrow_book
-from payments.models import Payment
 from payments.serializers import PaymentSerializer
 
 
@@ -37,31 +38,31 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
         fields = ("id", "book", "expected_return_date")
 
     def validate(self, attrs):
-        user = self.context["request"].user
-
-        has_pending_payments = Payment.objects.filter(
-            borrowing__user=user, status=Payment.StatusChoices.PENDING
-        ).exists()
-
-        if has_pending_payments:
-            raise ValidationError(
-                "You cannot borrow new books because you have "
-                "unpaid payments or fines. "
-                "Please settle your pending balances first."
-            )
-
         expected_date = attrs.get("expected_return_date")
 
+        today = timezone.localdate()
+
         if expected_date:
-            if expected_date < date.today():
+            if expected_date < today:
                 raise ValidationError(
                     {
                         "expected_return_date": "The expected return date "
                         "cannot be in the past."
                     }
                 )
+            if expected_date > today + timedelta(
+                days=settings.MAX_BORROW_DAYS
+            ):
+                raise ValidationError(
+                    {
+                        "expected_return_date": "A book cannot be borrowed "
+                        f"for more than {settings.MAX_BORROW_DAYS} days."
+                    }
+                )
         else:
-            attrs["expected_return_date"] = date.today() + timedelta(days=14)
+            attrs["expected_return_date"] = today + timedelta(
+                days=settings.DEFAULT_BORROW_DAYS
+            )
 
         book = attrs["book"]
         if book.inventory <= 0:

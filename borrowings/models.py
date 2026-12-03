@@ -20,6 +20,11 @@ class Borrowing(models.Model):
 
     class Meta:
         constraints = [
+            models.UniqueConstraint(
+                fields=["user", "book"],
+                condition=Q(actual_return_date__isnull=True),
+                name="unique_active_borrowing_per_user_book",
+            ),
             models.CheckConstraint(
                 condition=Q(expected_return_date__gte=F("borrow_date")),
                 name="expected_return_date_gte_borrow_date",

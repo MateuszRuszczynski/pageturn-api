@@ -3,6 +3,7 @@ from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status, viewsets
 from rest_framework.response import Response
 
+from books.filters import BookFilter
 from books.models import Book
 from books.permissions import IsAdminOrReadOnly
 from books.serializers import BookSerializer
@@ -13,7 +14,8 @@ from books.serializers import BookSerializer
         summary="List all books",
         description=(
             "Retrieve a list of all available books in the library. "
-            "Supports filtering options."
+            "Supports filtering by `title`, `author` (case-insensitive "
+            "contains), `cover` (`Hardcover` or `Softcover`) and `available`."
         ),
     ),
     retrieve=extend_schema(
@@ -47,6 +49,7 @@ from books.serializers import BookSerializer
 class BookViewSet(viewsets.ModelViewSet):
     serializer_class = BookSerializer
     permission_classes = (IsAdminOrReadOnly,)
+    filterset_class = BookFilter
 
     def get_queryset(self):
         return Book.objects.all().order_by("title")
