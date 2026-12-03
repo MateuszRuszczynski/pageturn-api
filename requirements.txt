@@ -10,4 +10,5 @@ stripe==17.1.0
 celery==5.7.0
 redis==8.2.0
 gunicorn==27.0.1
+dj-database-url==3.1.0
 whitenoise==6.12.0
