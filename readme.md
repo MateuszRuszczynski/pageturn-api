@@ -14,6 +14,37 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 
 ---
 
+## 🌍 Live Demo
+
+The API is deployed on [Render](https://render.com) (Docker, PostgreSQL, Redis):
+
+👉 **Swagger UI: https://pageturn-api-nrbb.onrender.com/api/doc/swagger/**
+
+> ⏳ The demo runs on Render's free plan, so the instance sleeps after ~15 minutes of inactivity. **The first request can take up to ~50 seconds** while it wakes up — please be patient.
+
+### Try it in 1 minute
+
+1. Open the Swagger UI link above.
+2. Call `POST /api/users/token/` with the demo account:
+   ```json
+   {
+     "email": "reader@library.com",
+     "password": "pageturndemo"
+   }
+   ```
+3. Copy the `access` token from the response, click **Authorize** (top right) and paste it.
+4. Browse the catalog with `GET /api/books/`, then create a borrowing with `POST /api/borrowings/` and return it with `POST /api/borrowings/{id}/return/`.
+
+The demo account is a regular (non-admin) user, so book management endpoints are read-only for it. You can also register your own account via `POST /api/users/`.
+
+### Demo limitations
+
+* **Stripe** runs in test mode only — use card `4242 4242 4242 4242` with any future expiry date and any CVC. The webhook is not configured on the demo, so payment status is confirmed through the `success/` redirect endpoint.
+* **Celery worker and Celery Beat are not deployed** on the free plan, so scheduled jobs (daily overdue report, expired payment sweeps) and Telegram notifications do not run. They work in the full Docker Compose stack (see [Quick Start](#️-quick-start--installation)).
+* The free PostgreSQL instance on Render expires after 30 days, so the demo data may be reset.
+
+---
+
 ## 🛠️ Tech Stack & Architecture
 
 * **Backend:** Python 3.11 / Django / Django REST Framework (DRF)
