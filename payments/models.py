@@ -25,6 +25,7 @@ class Payment(models.Model):
     session_url = models.URLField(max_length=1024, null=True, blank=True)
     session_id = models.CharField(max_length=255, null=True, blank=True)
     money_to_pay = models.DecimalField(max_digits=10, decimal_places=2)
+    expires_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [

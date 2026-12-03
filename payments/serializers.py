@@ -14,6 +14,7 @@ class PaymentSerializer(serializers.ModelSerializer):
             "session_url",
             "session_id",
             "money_to_pay",
+            "expires_at",
         )
         read_only_fields = (
             "id",
@@ -21,4 +22,5 @@ class PaymentSerializer(serializers.ModelSerializer):
             "session_url",
             "session_id",
             "money_to_pay",
+            "expires_at",
         )
