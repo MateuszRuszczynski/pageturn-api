@@ -48,7 +48,7 @@ class UserViewSet(generics.CreateAPIView):
     ),
 )
 @extend_schema(tags=["Users & Authentication"])
-class UserMangeViewSet(generics.RetrieveUpdateAPIView):
+class UserManageViewSet(generics.RetrieveUpdateAPIView):
     permission_classes = (permissions.IsAuthenticated,)
     serializer_class = serializers.UserManageSerializer
 
