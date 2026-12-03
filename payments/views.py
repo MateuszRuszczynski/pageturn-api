@@ -9,7 +9,11 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from payments.models import Payment
 from payments.serializers import PaymentSerializer
-from payments.services import handle_stripe_event, renew_payment_session
+from payments.services import (
+    handle_stripe_event,
+    mark_session_paid,
+    renew_payment_session,
+)
 
 
 @extend_schema_view(
@@ -65,7 +69,7 @@ class PaymentViewSet(
             )
 
         try:
-            payment = Payment.objects.get(session_id=session_id)
+            Payment.objects.get(session_id=session_id)
         except Payment.DoesNotExist:
             return Response(
                 {"detail": "Payment not found"},
@@ -81,12 +85,11 @@ class PaymentViewSet(
             )
 
         if session.payment_status == "paid":
-            payment.status = Payment.StatusChoices.PAID
-            payment.save(update_fields=["status"])
+            mark_session_paid(session_id)
             return Response(
                 {
                     "detail": "Payment successful!",
-                    "status": payment.status,
+                    "status": Payment.StatusChoices.PAID,
                 }
             )
 
