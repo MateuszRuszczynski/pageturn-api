@@ -6,7 +6,6 @@ from rest_framework.exceptions import ValidationError
 from books.serializers import BookSerializer
 from borrowings.models import Borrowing
 from borrowings.services import borrow_book
-from payments.models import Payment
 from payments.serializers import PaymentSerializer
 
 
@@ -37,19 +36,6 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
         fields = ("id", "book", "expected_return_date")
 
     def validate(self, attrs):
-        user = self.context["request"].user
-
-        has_pending_payments = Payment.objects.filter(
-            borrowing__user=user, status=Payment.StatusChoices.PENDING
-        ).exists()
-
-        if has_pending_payments:
-            raise ValidationError(
-                "You cannot borrow new books because you have "
-                "unpaid payments or fines. "
-                "Please settle your pending balances first."
-            )
-
         expected_date = attrs.get("expected_return_date")
 
         if expected_date:
