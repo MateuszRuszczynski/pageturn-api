@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/MateuszRuszczynski/pageturn-api/actions/workflows/ci.yml/badge.svg)](https://github.com/MateuszRuszczynski/pageturn-api/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
-[![Django](https://img.shields.io/badge/Django-5.0+-green.svg)](https://www.djangoproject.com/)
+[![Django](https://img.shields.io/badge/Django-5.2-green.svg)](https://www.djangoproject.com/)
 [![Docker](https://img.shields.io/badge/Docker-Enabled-blue.svg)](https://www.docker.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue.svg)](https://www.postgresql.org/)
-[![Redis](https://img.shields.io/badge/Redis-7.4-red.svg)](https://redis.io/)
-[![Celery](https://img.shields.io/badge/Celery-5.6-green.svg)](https://docs.celeryq.dev/)
+[![Redis](https://img.shields.io/badge/Redis-7-red.svg)](https://redis.io/)
+[![Celery](https://img.shields.io/badge/Celery-5.7-green.svg)](https://docs.celeryq.dev/)
 [![Stripe](https://img.shields.io/badge/Stripe-Integrated-purple.svg)](https://stripe.com/)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
@@ -19,10 +19,10 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 * **Backend:** Python 3.11 / Django / Django REST Framework (DRF)
 * **Database:** PostgreSQL (production-ready relational storage)
 * **Caching & Broker:** Redis
-* **Asynchronous Tasks:** Celery + Celery Beat (handling daily overdue verification)
+* **Asynchronous Tasks:** Celery + Celery Beat (daily overdue report)
 * **Notifications:** Telegram Bot API
 * **Payment Gateway:** Stripe API Integration
-* **Code Quality & Linting:** Ruff (strict PEP 8 compliance, fast linter, and formatter)
+* **Code Quality & Linting:** Ruff (linter and formatter)
 * **Documentation:** OpenAPI 3.0 / drf-spectacular / ReDoc & Swagger UI
 * **Containerization:** Docker / Docker Compose
 
@@ -41,19 +41,17 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 
 ## 📦 API Documentation & Endpoints
 
-The API includes comprehensive, production-grade technical English descriptors, request bodies, and custom schema schemas under unified tags.
-
-Once the application is running, you can access the interactive documentation at:
+Every endpoint is documented with OpenAPI (drf-spectacular) and grouped by tag. Once the application is running, the interactive documentation is available at:
 * **Swagger UI:** `http://localhost:8000/api/doc/swagger/`
 * **ReDoc:** `http://localhost:8000/api/doc/redoc/`
 
 List endpoints are paginated (`?page=N`, 10 items per page).
 
 ### Primary Endpoint Modules
-* `/api/users/` — Registration, profiles, and JWT token pairs (`/token/`, `/token/refresh/`).
+* `/api/users/` — Registration (`POST /`), profile (`me/`), and JWT token pair (`token/`, `token/refresh/`).
 * `/api/books/` — Catalog browsability and administrative asset management.
 * `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`). Filter with `?is_active=true|false` and, for admins, `?user_id=`.
-* `/api/payments/` — Stripe ledger logging, transaction history, and webhook success/cancel routing.
+* `/api/payments/` — Payment history, plus the `success/` and `cancel/` endpoints Stripe redirects the user to after checkout (success is verified against the Stripe API; there is no webhook).
 
 ---
 
@@ -67,12 +65,25 @@ git clone https://github.com/MateuszRuszczynski/pageturn-api.git
 # Prepare environment variables, populate .env with the required data
 cp .env.sample .env
 ```
+
+### Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | Required. Django secret key. |
+| `DJANGO_DEBUG` | `1` enables debug mode, anything else disables it. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated list of allowed hosts. |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | PostgreSQL connection. |
+| `CELERY_BROKER_URL` | Redis URL used by Celery (default `redis://redis:6379/0`). |
+| `STRIPE_SECRET_KEY` | Stripe secret key. Without it, creating a borrowing with a payment fails and is rolled back. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram bot credentials. Without them notifications are skipped with a warning. |
+| `FINE_MULTIPLIER` | Overdue fine multiplier (default `2.0`). |
 ### Build & Run
 ```bash
-# Build docker container
-docker-compose up --build
+# Build and start the stack (web, db, redis, Celery worker and Celery Beat)
+docker compose up --build
 
-# Populate the datebase with sample data
+# Populate the database with sample data
 docker compose exec web python manage.py loaddata initial_data.json
 
 # Set a password for the sample user reader@library.com (the fixture hash is a placeholder)
@@ -81,7 +92,9 @@ docker compose exec web python manage.py changepassword reader@library.com
 # Create an administrator account to access locked endpoints
 docker compose exec web python manage.py createsuperuser
 ```
-The API will be run at http://localhost:8000
+The API will be available at http://localhost:8000.
+
+The Celery worker and Celery Beat start together with the stack. The overdue report is sent every day at 08:00 (Europe/Warsaw).
 
 `docker-compose.yml` is a **development** stack (`runserver`, source bind-mounted).
 For a production-like stack (gunicorn, no bind mounts, DB/Redis not exposed):
@@ -89,9 +102,38 @@ For a production-like stack (gunicorn, no bind mounts, DB/Redis not exposed):
 docker compose -f docker-compose.prod.yml up --build -d
 ```
 
+### Example flow
+```bash
+# Register
+curl -X POST http://localhost:8000/api/users/ \
+  -H "Content-Type: application/json" \
+  -d '{"email": "john@example.com", "password": "StrongPass123!"}'
+
+# Get tokens
+curl -X POST http://localhost:8000/api/users/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"email": "john@example.com", "password": "StrongPass123!"}'
+
+# Borrow a book (use the access token); the response contains a Stripe checkout URL in payments[].session_url
+curl -X POST http://localhost:8000/api/borrowings/ \
+  -H "Authorization: Bearer <access>" \
+  -H "Content-Type: application/json" \
+  -d '{"book": 1}'
+
+# Return it; an overdue return creates a fine with its own checkout session
+curl -X POST http://localhost:8000/api/borrowings/1/return/ \
+  -H "Authorization: Bearer <access>"
+```
+
 ### Tests and linting
+Tests need PostgreSQL and the variables from `.env`. The easiest way is to run them inside the stack:
+```bash
+docker compose exec web python manage.py test
+```
+Or locally, with the database from `docker-compose.yml` running and `POSTGRES_HOST=localhost` in `.env`:
 ```bash
 pip install -r requirements-dev.txt
 ruff check . && ruff format --check .
 python manage.py test
 ```
+The Docker image installs only `requirements.txt`, so run linting locally or in CI.
