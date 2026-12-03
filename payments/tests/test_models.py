@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -21,7 +22,7 @@ class PaymentModelTests(TestCase):
             daily_fee=Decimal("2.00"),
         )
         self.borrowing = Borrowing.objects.create(
-            expected_return_date="2026-06-10",
+            expected_return_date=date.today() + timedelta(days=10),
             book=self.book,
             user=self.user,
         )

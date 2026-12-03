@@ -1,9 +1,10 @@
+from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+import stripe
 from django.contrib.auth import get_user_model
 from django.urls import reverse
-import stripe
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
@@ -41,10 +42,14 @@ class PaymentApiTests(APITestCase):
         )
 
         self.borrowing1 = Borrowing.objects.create(
-            book=self.book, user=self.user1, expected_return_date="2026-06-05"
+            book=self.book,
+            user=self.user1,
+            expected_return_date=date.today() + timedelta(days=10),
         )
         self.borrowing2 = Borrowing.objects.create(
-            book=self.book, user=self.user2, expected_return_date="2026-06-05"
+            book=self.book,
+            user=self.user2,
+            expected_return_date=date.today() + timedelta(days=10),
         )
 
         self.payment_user1 = Payment.objects.create(
@@ -126,9 +131,7 @@ class PaymentSuccessCancelTests(PaymentApiTests):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.payment_user1.refresh_from_db()
-        self.assertEqual(
-            self.payment_user1.status, Payment.StatusChoices.PAID
-        )
+        self.assertEqual(self.payment_user1.status, Payment.StatusChoices.PAID)
 
     @patch("payments.views.stripe.checkout.Session.retrieve")
     def test_success_unpaid_session_stays_pending(self, retrieve):
