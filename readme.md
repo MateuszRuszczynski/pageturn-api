@@ -197,4 +197,11 @@ pip install -r requirements-dev.txt
 ruff check . && ruff format --check .
 python manage.py test
 ```
-The Docker image installs only `requirements.txt`, so run linting locally or in CI.
+The Docker image installs only `requirements.txt`, so run linting and coverage locally or in CI.
+
+### Test coverage
+166 tests, ~98% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
+```bash
+coverage run manage.py test
+coverage report
+```
