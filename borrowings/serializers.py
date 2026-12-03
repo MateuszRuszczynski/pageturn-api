@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
@@ -39,17 +40,28 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         expected_date = attrs.get("expected_return_date")
 
+        today = timezone.localdate()
+
         if expected_date:
-            if expected_date < timezone.localdate():
+            if expected_date < today:
                 raise ValidationError(
                     {
                         "expected_return_date": "The expected return date "
                         "cannot be in the past."
                     }
                 )
+            if expected_date > today + timedelta(
+                days=settings.MAX_BORROW_DAYS
+            ):
+                raise ValidationError(
+                    {
+                        "expected_return_date": "A book cannot be borrowed "
+                        f"for more than {settings.MAX_BORROW_DAYS} days."
+                    }
+                )
         else:
-            attrs["expected_return_date"] = timezone.localdate() + timedelta(
-                days=14
+            attrs["expected_return_date"] = today + timedelta(
+                days=settings.DEFAULT_BORROW_DAYS
             )
 
         book = attrs["book"]

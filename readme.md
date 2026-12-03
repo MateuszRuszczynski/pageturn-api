@@ -32,7 +32,7 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 
 * **Users & Authentication:** Custom user model using `email` as the primary identifier. Secure JWT-based authentication (Access/Refresh tokens) via SimpleJWT.
 * **Books Management:** Full CRUD operations for library books with inventory tracking and role-based permissions (Admin-only management, read-only for public).
-* **Borrowings System:** Dynamic checkout process. A user can hold only one active borrowing of a given book. Validates current book availability, updates inventory atomically, and calculates exact expected return dates.
+* **Borrowings System:** Dynamic checkout process. A user can hold only one active borrowing of a given book. Validates current book availability, updates inventory atomically, and calculates exact expected return dates (default 14 days, at most 30).
 * **Stripe Payment Integration:** Automated Stripe checkout session generation for regular rentals and fine management. Includes a robust local verification workflow for payment success/cancellation.
 * **Overdue Fines:** When an overdue book is returned, a fine (`overdue days × daily fee × FINE_MULTIPLIER`, default `2.0`, configurable via env) is created together with its own Stripe checkout session. A Celery Beat task runs every morning and sends a Telegram report of all overdue borrowings.
 * **Telegram Notifications:** Real-time messages sent directly to a specified Telegram channel/chat when a new borrowing is created (sent asynchronously via Celery after the transaction commits) and in the daily overdue report.

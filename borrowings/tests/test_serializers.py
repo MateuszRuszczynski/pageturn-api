@@ -100,6 +100,27 @@ class BorrowingSerializerTests(TestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("expected_return_date", serializer.errors)
 
+    def test_create_serializer_fails_for_too_distant_return_date(self, *mocks):
+        payload = {
+            "book": self.book.id,
+            "expected_return_date": date.today() + timedelta(days=31),
+        }
+
+        serializer = self._create_serializer(payload)
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("expected_return_date", serializer.errors)
+
+    def test_create_serializer_accepts_maximum_borrow_period(self, *mocks):
+        payload = {
+            "book": self.book.id,
+            "expected_return_date": date.today() + timedelta(days=30),
+        }
+
+        serializer = self._create_serializer(payload)
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
     def test_create_serializer_decrements_book_inventory_by_one(self, *mocks):
         payload = {
             "book": self.book.id,
