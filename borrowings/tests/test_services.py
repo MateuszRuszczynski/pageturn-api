@@ -191,8 +191,8 @@ class PaymentConstraintTests(BaseServiceTest):
 
 
 class OverdueTaskTests(BaseServiceTest):
-    @patch("borrowings.tasks.send_telegram_notification")
-    def test_report_header_appears_once(self, notify):
+    @patch("borrowings.tasks.send_telegram_notification_task")
+    def test_report_header_appears_once(self, task):
         for i in range(3):
             book = Book.objects.create(
                 title=f"B{i}",
@@ -211,16 +211,42 @@ class OverdueTaskTests(BaseServiceTest):
 
         check_overdue_borrowings()
 
-        message = notify.call_args.args[0]
+        message = task.delay.call_args.args[0]
         self.assertEqual(message.count("OVERDUE BORROWINGS ALERT"), 1)
-        self.assertEqual(message.count("*User:*"), 3)
+        self.assertEqual(message.count("<b>User:</b>"), 3)
 
-    @patch("borrowings.tasks.send_telegram_notification")
-    def test_no_overdue_sends_all_clear(self, notify):
+    @patch("borrowings.tasks.send_telegram_notification_task")
+    def test_report_escapes_user_data(self, task):
+        user = get_user_model().objects.create_user(
+            email="a_b<i>@example.com", password="StrongPass123!"
+        )
+        book = Book.objects.create(
+            title="R&D <b>",
+            author="A",
+            cover="HARD",
+            inventory=1,
+            daily_fee=Decimal("1.00"),
+        )
+        b = Borrowing.objects.create(
+            user=user, book=book, expected_return_date=self.due
+        )
+        Borrowing.objects.filter(pk=b.pk).update(
+            borrow_date=date.today() - timedelta(days=9),
+            expected_return_date=date.today() - timedelta(days=2),
+        )
+
         check_overdue_borrowings()
 
-        notify.assert_called_once()
-        self.assertIn("No overdue borrowings", notify.call_args.args[0])
+        message = task.delay.call_args.args[0]
+        self.assertIn("a_b&lt;i&gt;@example.com", message)
+        self.assertIn("R&amp;D &lt;b&gt;", message)
+
+    @patch("borrowings.tasks.send_telegram_notification_task")
+    def test_no_overdue_sends_all_clear(self, task):
+        check_overdue_borrowings()
+
+        task.delay.assert_called_once()
+        self.assertIn("No overdue borrowings", task.delay.call_args.args[0])
 
     @patch("borrowings.tasks.send_telegram_notification")
     def test_notification_task_delegates_message(self, notify):
@@ -253,7 +279,87 @@ class TelegramNotificationTests(TestCase):
         "os.environ", {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}
     )
     @patch("borrowings.notifications.requests.post")
-    def test_request_errors_are_swallowed(self, post):
-        post.side_effect = notifications.requests.ConnectionError("down")
+    def test_network_errors_raise_without_leaking_token(self, post):
+        post.side_effect = notifications.requests.ConnectionError(
+            "https://api.telegram.org/bott/sendMessage"
+        )
+
+        with self.assertRaises(notifications.TelegramNotificationError) as ctx:
+            notifications.send_telegram_notification("hi")
+
+        self.assertNotIn("bott", str(ctx.exception))
+
+    @patch.dict(
+        "os.environ", {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}
+    )
+    @patch("borrowings.notifications.requests.post")
+    def test_server_errors_are_retryable(self, post):
+        post.return_value.ok = False
+        post.return_value.status_code = 502
+
+        with self.assertRaises(notifications.TelegramNotificationError):
+            notifications.send_telegram_notification("hi")
+
+    @patch.dict(
+        "os.environ", {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}
+    )
+    @patch("borrowings.notifications.requests.post")
+    def test_client_errors_are_not_retried(self, post):
+        post.return_value.ok = False
+        post.return_value.status_code = 400
 
         notifications.send_telegram_notification("hi")
+
+    @patch.dict(
+        "os.environ", {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"}
+    )
+    @patch("borrowings.notifications.requests.post")
+    def test_message_is_sent_as_html(self, post):
+        notifications.send_telegram_notification("hi")
+
+        self.assertEqual(post.call_args.kwargs["json"]["parse_mode"], "HTML")
+
+
+class UnsettledPaymentsBorrowTests(BaseServiceTest):
+    @patch(TASK)
+    @patch(STRIPE, return_value=STRIPE_OK)
+    def test_pending_payment_blocks_new_borrowing(self, stripe, task):
+        old = Borrowing.objects.create(
+            user=self.user, book=self.book, expected_return_date=self.due
+        )
+        Payment.objects.create(
+            type=Payment.TypeChoices.PAYMENT,
+            borrowing=old,
+            money_to_pay=Decimal("5.00"),
+        )
+
+        with self.assertRaises(ValidationError):
+            services.borrow_book(self.user, self.book, self.due)
+
+        self.assertEqual(Borrowing.objects.count(), 1)
+        stripe.assert_not_called()
+
+    @patch(TASK)
+    @patch(STRIPE, return_value=STRIPE_OK)
+    def test_expired_payment_does_not_block_new_borrowing(self, stripe, task):
+        old = Borrowing.objects.create(
+            user=self.user, book=self.book, expected_return_date=self.due
+        )
+        Payment.objects.create(
+            status=Payment.StatusChoices.EXPIRED,
+            type=Payment.TypeChoices.PAYMENT,
+            borrowing=old,
+            money_to_pay=Decimal("5.00"),
+        )
+
+        borrowing = services.borrow_book(self.user, self.book, self.due)
+
+        self.assertIsNotNone(borrowing.pk)
+
+    @patch(TASK)
+    @patch(STRIPE, return_value={**STRIPE_OK, "expires_at": None})
+    def test_session_data_is_stored_on_payment(self, stripe, task):
+        borrowing = services.borrow_book(self.user, self.book, self.due)
+
+        payment = borrowing.payments.get()
+        self.assertEqual(payment.session_id, "cs_1")
