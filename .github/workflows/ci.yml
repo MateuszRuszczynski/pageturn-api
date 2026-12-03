@@ -41,4 +41,5 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: python manage.py makemigrations --check --dry-run
-      - run: python manage.py test
+      - run: coverage run manage.py test
+      - run: coverage report --fail-under=90

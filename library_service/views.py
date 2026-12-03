@@ -1,6 +1,10 @@
+import logging
+
 from django.core.cache import cache
 from django.db import connection
 from django.http import JsonResponse
+
+logger = logging.getLogger(__name__)
 
 
 def health(request):
@@ -11,12 +15,14 @@ def health(request):
             cursor.execute("SELECT 1")
         checks["database"] = "ok"
     except Exception:
+        logger.exception("Health check: database check failed.")
         checks["database"] = "error"
 
     try:
         cache.set("health", "ok", timeout=5)
         checks["cache"] = "ok" if cache.get("health") == "ok" else "error"
     except Exception:
+        logger.exception("Health check: cache check failed.")
         checks["cache"] = "error"
 
     healthy = all(value == "ok" for value in checks.values())
