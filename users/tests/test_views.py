@@ -75,3 +75,28 @@ class PrivateUserApiTests(APITestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.first_name, "Jack")
         self.assertEqual(self.user.last_name, "Sparrow")
+
+
+class JwtHeaderAuthTests(APITestCase):
+    def test_token_obtained_via_login_works_in_authorization_header(self):
+        User.objects.create_user(
+            email="jwt@example.com", password="SecurePassword123!"
+        )
+        response = self.client.post(
+            reverse("user:token"),
+            {"email": "jwt@example.com", "password": "SecurePassword123!"},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        me_url = reverse("user:user_account")
+        self.assertEqual(
+            self.client.get(me_url).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {response.data['access']}"
+        )
+        response = self.client.get(me_url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["email"], "jwt@example.com")
