@@ -12,10 +12,7 @@ class UserSerializer(serializers.ModelSerializer):
             "password",
             "first_name",
             "last_name",
-            "is_staff",
-            "is_active",
         )
-        read_only_fields = ("is_staff", "is_active")
         extra_kwargs = {
             "password": {
                 "write_only": True,
