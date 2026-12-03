@@ -1,7 +1,9 @@
 from decimal import Decimal
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.urls import reverse
+import stripe
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
 
@@ -102,3 +104,52 @@ class PaymentApiTests(APITestCase):
             response.data["session_id"], self.payment_user1.session_id
         )
         self.assertEqual(response.data["money_to_pay"], "12.50")
+
+
+class PaymentSuccessCancelTests(PaymentApiTests):
+    SUCCESS_URL = reverse("api:payment-success")
+    CANCEL_URL = reverse("api:payment-cancel")
+
+    def test_success_requires_session_id(self):
+        response = self.client.get(self.SUCCESS_URL)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_success_unknown_session_returns_404(self):
+        response = self.client.get(self.SUCCESS_URL, {"session_id": "nope"})
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    @patch("payments.views.stripe.checkout.Session.retrieve")
+    def test_success_marks_payment_paid_without_jwt(self, retrieve):
+        retrieve.return_value = MagicMock(payment_status="paid")
+        response = self.client.get(
+            self.SUCCESS_URL, {"session_id": "cs_test_1"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.payment_user1.refresh_from_db()
+        self.assertEqual(
+            self.payment_user1.status, Payment.StatusChoices.PAID
+        )
+
+    @patch("payments.views.stripe.checkout.Session.retrieve")
+    def test_success_unpaid_session_stays_pending(self, retrieve):
+        retrieve.return_value = MagicMock(payment_status="unpaid")
+        response = self.client.get(
+            self.SUCCESS_URL, {"session_id": "cs_test_1"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.payment_user1.refresh_from_db()
+        self.assertEqual(
+            self.payment_user1.status, Payment.StatusChoices.PENDING
+        )
+
+    @patch("payments.views.stripe.checkout.Session.retrieve")
+    def test_success_stripe_error_returns_502(self, retrieve):
+        retrieve.side_effect = stripe.error.APIConnectionError("down")
+        response = self.client.get(
+            self.SUCCESS_URL, {"session_id": "cs_test_1"}
+        )
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+
+    def test_cancel_is_public(self):
+        response = self.client.get(self.CANCEL_URL)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)

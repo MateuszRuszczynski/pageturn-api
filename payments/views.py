@@ -3,13 +3,12 @@ from django.conf import settings
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from payments.models import Payment
 from payments.serializers import PaymentSerializer
 
-# Upewnij się, że masz ustawiony klucz Stripe w settings
 stripe.api_key = getattr(settings, "STRIPE_SECRET_KEY", "")
 
 
@@ -47,7 +46,13 @@ class PaymentViewSet(
             return queryset.filter(borrowing__user=self.request.user)
         return queryset
 
-    @action(methods=["GET"], detail=False, url_path="success")
+    @action(
+        methods=["GET"],
+        detail=False,
+        url_path="success",
+        permission_classes=[AllowAny],
+        authentication_classes=[],
+    )
     def success(self, request):
         session_id = request.query_params.get("session_id")
         if not session_id:
@@ -58,28 +63,41 @@ class PaymentViewSet(
 
         try:
             payment = Payment.objects.get(session_id=session_id)
+        except Payment.DoesNotExist:
+            return Response(
+                {"detail": "Payment not found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
             session = stripe.checkout.Session.retrieve(session_id)
-
-            if session.payment_status == "paid":
-                payment.status = Payment.StatusChoices.PAID
-                payment.save()
-                return Response(
-                    {
-                        "detail": "Payment successful!",
-                        "status": payment.status,
-                    }
-                )
-
+        except stripe.error.StripeError:
             return Response(
-                {"detail": "Payment pending"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        except (Payment.DoesNotExist, stripe.error.StripeError):
-            return Response(
-                {"detail": "Error verification"},
-                status=status.HTTP_400_BAD_REQUEST,
+                {"detail": "Could not verify payment with Stripe"},
+                status=status.HTTP_502_BAD_GATEWAY,
             )
 
-    @action(methods=["GET"], detail=False, url_path="cancel")
+        if session.payment_status == "paid":
+            payment.status = Payment.StatusChoices.PAID
+            payment.save(update_fields=["status"])
+            return Response(
+                {
+                    "detail": "Payment successful!",
+                    "status": payment.status,
+                }
+            )
+
+        return Response(
+            {"detail": "Payment pending"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    @action(
+        methods=["GET"],
+        detail=False,
+        url_path="cancel",
+        permission_classes=[AllowAny],
+        authentication_classes=[],
+    )
     def cancel(self, request):
         return Response({"detail": "Payment process was paused or cancelled."})
