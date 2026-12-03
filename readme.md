@@ -1,5 +1,6 @@
 # 📚 PageTurn API — Library Management Service
 
+[![CI](https://github.com/MateuszRuszczynski/pageturn-api/actions/workflows/ci.yml/badge.svg)](https://github.com/MateuszRuszczynski/pageturn-api/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Django](https://img.shields.io/badge/Django-5.0+-green.svg)](https://www.djangoproject.com/)
 [![Docker](https://img.shields.io/badge/Docker-Enabled-blue.svg)](https://www.docker.com/)
@@ -33,8 +34,8 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 * **Books Management:** Full CRUD operations for library books with inventory tracking and role-based permissions (Admin-only management, read-only for public).
 * **Borrowings System:** Dynamic checkout process. Validates current book availability, updates inventory atomically, and calculates exact expected return dates.
 * **Stripe Payment Integration:** Automated Stripe checkout session generation for regular rentals and fine management. Includes a robust local verification workflow for payment success/cancellation.
-* **Overdue Fine Engine:** Celery Beat runs an automated daily schedule checking for overdue borrowings. If a user breaches the deadline, the system automatically changes statuses and assesses a financial penalty (`FINE_MULTIPLIER = 2.0`).
-* **Telegram Notifications:** Real-time messages sent directly to a specified Telegram channel/chat when a new borrowing is created or when a book return is successfully processed.
+* **Overdue Fines:** When an overdue book is returned, a fine (`overdue days × daily fee × FINE_MULTIPLIER`, default `2.0`, configurable via env) is created together with its own Stripe checkout session. A Celery Beat task runs every morning and sends a Telegram report of all overdue borrowings.
+* **Telegram Notifications:** Real-time messages sent directly to a specified Telegram channel/chat when a new borrowing is created (sent asynchronously via Celery after the transaction commits) and in the daily overdue report.
 
 ---
 
@@ -62,7 +63,7 @@ Once the application is running, you can access the interactive documentation at
 git clone https://github.com/MateuszRuszczynski/pageturn-api.git
 
 # Prepare environment variables, populate .env with the required data
-cp .env_sample .env
+cp .env.sample .env
 ```
 ### Build & Run
 ```bash
@@ -76,3 +77,15 @@ docker compose exec web python manage.py loaddata initial_data.json
 docker compose exec web python manage.py createsuperuser
 ```
 The API will be run at http://localhost:8000
+
+`docker-compose.yml` is a **development** stack (`runserver`, source bind-mounted).
+For a production-like stack (gunicorn, no bind mounts, DB/Redis not exposed):
+```bash
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+### Tests and linting
+```bash
+ruff check . && ruff format --check .
+python manage.py test
+```
