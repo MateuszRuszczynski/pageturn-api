@@ -38,6 +38,6 @@ class Borrowing(models.Model):
 
     def __str__(self):
         return (
-            f"User {self.user.id} borrowed Book {self.book.id}"
+            f"User {self.user_id} borrowed Book {self.book_id}"
             f"({self.borrow_date} to {self.expected_return_date})"
         )
