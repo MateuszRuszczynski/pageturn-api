@@ -52,7 +52,7 @@ The demo account is a regular (non-admin) user, so book management endpoints are
 * **Backend:** Python 3.11 / Django / Django REST Framework (DRF)
 * **Database:** PostgreSQL (production-ready relational storage)
 * **Caching, Throttling & Broker:** Redis (Celery broker, Django cache backing DRF throttling)
-* **Asynchronous Tasks:** Celery + Celery Beat (daily overdue report)
+* **Asynchronous Tasks:** Celery + Celery Beat (daily overdue report, check of lapsed payment sessions every 15 minutes)
 * **Notifications:** Telegram Bot API
 * **Payment Gateway:** Stripe API Integration
 * **Code Quality & Linting:** Ruff (linter and formatter)
@@ -65,8 +65,8 @@ The demo account is a regular (non-admin) user, so book management endpoints are
 
 * **Users & Authentication:** Custom user model using `email` as the primary identifier. Secure JWT-based authentication (Access/Refresh tokens) via SimpleJWT; changing the password revokes issued tokens.
 * **Books Management:** Full CRUD operations for library books with inventory tracking and role-based permissions (Admin-only management, read-only for public).
-* **Borrowings System:** Dynamic checkout process. A user can hold only one active borrowing of a given book. Validates current book availability, updates inventory atomically, and calculates exact expected return dates (default 14 days, at most 30).
-* **Stripe Payment Integration:** Automated Stripe checkout session generation for regular rentals and fine management. Includes a robust local verification workflow for payment success/cancellation.
+* **Borrowings System:** Dynamic checkout process. A user can hold only one active borrowing of a given book. Validates current book availability, updates inventory atomically, and accepts an optional expected return date (default 14 days, at most 30).
+* **Stripe Payment Integration:** Automated Stripe checkout session generation for regular rentals and fine management. A payment is marked as paid only after Stripe confirms it: through the webhook, on the `success/` redirect or in the periodic check.
 * **Overdue Fines:** When an overdue book is returned, a fine (`overdue days × daily fee × FINE_MULTIPLIER`, default `2.0`, configurable via env) is created together with its own Stripe checkout session. A Celery Beat task runs every morning and sends a Telegram report of all overdue borrowings.
 * **Telegram Notifications:** Real-time messages sent directly to a specified Telegram channel/chat when a new borrowing is created (sent asynchronously via Celery after the transaction commits) and in the daily overdue report.
 
@@ -86,6 +86,7 @@ List endpoints are paginated (`?page=N`, 10 items per page).
 * `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`). Filter with `?is_active=true|false` and, for admins, `?user_id=`.
 * `/api/payments/` — Payment history, `POST {id}/renew/` (new Stripe session for an expired payment, including a pending one whose session has lapsed, or one whose session could not be created), the `success/` and `cancel/` endpoints Stripe redirects the user to, and `POST webhook/` for Stripe events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`) verified with `STRIPE_WEBHOOK_SECRET`.
 * `/health/` — Liveness/readiness check of the database and cache (HTTP 503 when one is down).
+* `/admin/` — Django admin for staff: books and users can be managed, borrowings and payments are view-only so manual edits cannot break the inventory or payment state.
 
 Stripe sessions expire after `STRIPE_SESSION_TTL_MINUTES`. A Celery Beat task runs every 15 minutes and verifies overdue sessions with Stripe: paid ones become `PAID`, the rest `EXPIRED`. Any payment that is not `PAID` blocks new borrowings; expired ones can be renewed.
 
@@ -120,6 +121,7 @@ The `Dockerfile` builds dependencies into a virtualenv in a `builder` stage and 
 ```bash
 # Clone the repository
 git clone https://github.com/MateuszRuszczynski/pageturn-api.git
+cd pageturn-api
 
 # Prepare environment variables, populate .env with the required data
 cp .env.sample .env
@@ -133,6 +135,7 @@ cp .env.sample .env
 | `DJANGO_DEBUG` | `1` enables debug mode, anything else disables it. |
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated list of allowed hosts. |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT` | PostgreSQL connection. |
+| `DATABASE_URL` | Optional PostgreSQL connection string. When set, it replaces the `POSTGRES_*` connection settings (the demo uses it to reach Neon). |
 | `CELERY_BROKER_URL` | Redis URL used by Celery (default `redis://redis:6379/0`). |
 | `STRIPE_SECRET_KEY` | Stripe secret key. Without it, creating a borrowing with a payment fails and is rolled back. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook endpoint. Without it `payments/webhook/` returns 503. For local development run `stripe listen --forward-to localhost:8000/api/payments/webhook/`. |
@@ -155,7 +158,7 @@ docker compose exec web python manage.py loaddata initial_data.json
 # Set a password for the sample user reader@library.com (the fixture hash is a placeholder)
 docker compose exec web python manage.py changepassword reader@library.com
 
-# Create an administrator account to access locked endpoints
+# Create an administrator account for /admin/ and admin-only endpoints
 docker compose exec web python manage.py createsuperuser
 ```
 The API will be available at http://localhost:8000.
@@ -163,12 +166,13 @@ The API will be available at http://localhost:8000.
 The Celery worker and Celery Beat start together with the stack. The overdue report is sent every day at 08:00 (Europe/Warsaw).
 
 `docker-compose.yml` is a **development** stack (`runserver`, source bind-mounted).
-For a production-like stack (gunicorn, static files served by WhiteNoise, a one-off `migrate` service, healthchecks, non-root containers, DB/Redis not exposed):
+For a production-like stack (gunicorn, debug mode off, static files served by WhiteNoise, a one-off `migrate` service, healthchecks, non-root containers, DB/Redis not exposed):
 ```bash
 docker compose -f docker-compose.prod.yml up --build -d
 ```
 
 ### Example flow
+Borrowing needs a Stripe test key: set `STRIPE_SECRET_KEY` (`sk_test_...`) in `.env` and run `docker compose up -d` to apply it. Without the key the API answers `502` and nothing is borrowed.
 ```bash
 # Register
 curl -X POST http://localhost:8000/api/users/ \
@@ -186,7 +190,7 @@ curl -X POST http://localhost:8000/api/borrowings/ \
   -H "Content-Type: application/json" \
   -d '{"book": 1}'
 
-# Return it; an overdue return creates a fine with its own checkout session
+# Return it, using the borrowing id from the response above; an overdue return creates a fine with its own checkout session
 curl -X POST http://localhost:8000/api/borrowings/1/return/ \
   -H "Authorization: Bearer <access>"
 ```
