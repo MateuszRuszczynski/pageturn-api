@@ -166,3 +166,37 @@ class JwtHeaderAuthTests(APITestCase):
         response = self.client.get(me_url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["email"], "jwt@example.com")
+
+    def test_password_change_revokes_issued_tokens(self):
+        user = User.objects.create_user(
+            email="revoke@example.com", password="SecurePassword123!"
+        )
+        credentials = {
+            "email": "revoke@example.com",
+            "password": "SecurePassword123!",
+        }
+        tokens = self.client.post(reverse("user:token"), credentials).data
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {tokens['access']}"
+        )
+        me_url = reverse("user:user_account")
+
+        user.set_password("BrandNewPassword987!")
+        user.save()
+
+        self.assertEqual(
+            self.client.get(me_url).status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        self.client.credentials()
+        refreshed = self.client.post(
+            reverse("user:token_refresh"), {"refresh": tokens["refresh"]}
+        )
+        if refreshed.status_code == status.HTTP_200_OK:
+            self.client.credentials(
+                HTTP_AUTHORIZATION=f"Bearer {refreshed.data['access']}"
+            )
+            self.assertEqual(
+                self.client.get(me_url).status_code,
+                status.HTTP_401_UNAUTHORIZED,
+            )
