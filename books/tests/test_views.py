@@ -47,7 +47,7 @@ class PublicBookApiTests(APITestCase):
         payload = {
             "title": "New Book",
             "author": "John Doe",
-            "cover": "SOFT",
+            "cover": "Softcover",
             "inventory": 1,
             "daily_fee": "1.00",
         }
@@ -77,7 +77,7 @@ class PrivateAdminBookApiTests(APITestCase):
         payload = {
             "title": "Starlight",
             "author": "Jane Doe",
-            "cover": "SOFT",
+            "cover": "Softcover",
             "inventory": 2,
             "daily_fee": "1.50",
         }
@@ -89,7 +89,7 @@ class PrivateAdminBookApiTests(APITestCase):
         payload = {
             "title": "The Return of the King",
             "author": "J.R.R. Tolkien",
-            "cover": "HARD",
+            "cover": "Hardcover",
             "inventory": 7,
             "daily_fee": "5.00",
         }
@@ -109,6 +109,26 @@ class PrivateAdminBookApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.book.refresh_from_db()
         self.assertEqual(self.book.inventory, 15)
+
+    def test_representation_can_be_sent_back_unchanged(self):
+        self.client.force_authenticate(user=self.admin_user)
+        url = detail_url(self.book.id)
+        body = self.client.get(url).data
+
+        response = self.client.put(url, body, format="json")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.cover, "HARD")
+
+    def test_cover_code_is_rejected_on_write(self):
+        self.client.force_authenticate(user=self.admin_user)
+
+        response = self.client.patch(
+            detail_url(self.book.id), {"cover": "SOFT"}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_delete_book_success_for_admin_user(self):
         self.client.force_authenticate(user=self.admin_user)
