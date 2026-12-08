@@ -47,6 +47,32 @@ The demo account is a regular (non-admin) user, so book management endpoints are
 
 ---
 
+## 📸 Screenshots
+
+Taken on the local Docker Compose stack with Stripe in test mode.
+
+| Stripe checkout for a borrowing | Stripe checkout for an overdue fine |
+| --- | --- |
+| <img src="docs/screenshots/stripe-checkout.png" alt="Stripe checkout for a borrowing" width="400"> | <img src="docs/screenshots/stripe-fine.png" alt="Stripe checkout for an overdue fine" width="400"> |
+
+| Telegram: new borrowing | Telegram: daily overdue report |
+| --- | --- |
+| <img src="docs/screenshots/telegram-new-borrowing.jpg" alt="Telegram: new borrowing" width="400"> | <img src="docs/screenshots/telegram-overdue-report.jpg" alt="Telegram: daily overdue report" width="400"> |
+
+**An unpaid fine blocks the next borrowing**
+
+<img src="docs/screenshots/unpaid-fine-block.png" alt="API error for an unpaid fine" width="700">
+
+**Signed Stripe webhook accepted**
+
+<img src="docs/screenshots/webhook-200.png" alt="Stripe CLI showing a 200 response" width="800">
+
+**Read-only payments in Django admin**
+
+<img src="docs/screenshots/admin-payments.png" alt="Payments list in Django admin" width="700">
+
+---
+
 ## 🛠️ Tech Stack & Architecture
 
 * **Backend:** Python 3.11 / Django / Django REST Framework (DRF)
@@ -138,7 +164,7 @@ cp .env.sample .env
 | `DATABASE_URL` | Optional PostgreSQL connection string. When set, it replaces the `POSTGRES_*` connection settings (the demo uses it to reach Neon). |
 | `CELERY_BROKER_URL` | Redis URL used by Celery (default `redis://redis:6379/0`). |
 | `STRIPE_SECRET_KEY` | Stripe secret key. Without it, creating a borrowing with a payment fails and is rolled back. |
-| `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook endpoint. Without it `payments/webhook/` returns 503. For local development run `stripe listen --forward-to localhost:8000/api/payments/webhook/`. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook endpoint. Without it `payments/webhook/` returns 503. For local development run `stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.expired --forward-to localhost:8000/api/payments/webhook/`. |
 | `STRIPE_SESSION_TTL_MINUTES` | Checkout session lifetime, 30-1440 (default `1380`). |
 | `REDIS_CACHE_URL` | Redis URL for the Django cache (default: in-process cache). |
 | `DJANGO_SECURE_SSL` | `1` enables HTTPS redirect, HSTS, secure cookies and trusts `X-Forwarded-Proto`. Use behind a TLS-terminating proxy. |
