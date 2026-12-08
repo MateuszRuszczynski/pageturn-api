@@ -142,6 +142,7 @@ cp .env.sample .env
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram bot credentials. Without them notifications are skipped with a warning. |
 | `FINE_MULTIPLIER` | Overdue fine multiplier (default `2.0`). |
 | `DJANGO_NUM_PROXIES` | Number of trusted reverse proxies in front of the app, used to read the client IP from `X-Forwarded-For` (default `0`: the header is ignored). |
+| `DEMO_ACCOUNT_EMAIL` | Account whose password cannot be changed through the API, for a public demo (default: none). |
 
 ### Build & Run
 ```bash
@@ -215,7 +216,7 @@ uv pip compile requirements.in -o requirements.txt --universal --python-version 
 ```
 
 ### Test coverage
-159 tests, ~98% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
+160 tests, ~98% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
 ```bash
 coverage run manage.py test
 coverage report
