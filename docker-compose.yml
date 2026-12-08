@@ -68,7 +68,9 @@ services:
 
   celery-beat:
     build: .
-    command: celery -A library_service beat --loglevel=info
+    command: >
+      celery -A library_service beat --loglevel=info
+      --schedule /tmp/celerybeat-schedule
     volumes:
       - .:/app
     depends_on:

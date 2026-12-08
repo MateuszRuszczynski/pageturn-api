@@ -14,11 +14,12 @@ from rest_framework import status
 from payments.models import Payment
 from payments.services import has_unsettled_payments
 from payments.tasks import expire_stale_payments
-from payments.tests.test_views import PaymentApiTests
+from payments.tests.base import PaymentTestBase
 
 SECRET = "whsec_test"
 WEBHOOK_URL = reverse("api:payment-webhook")
 STRIPE_CREATE = "payments.services.stripe.checkout.Session.create"
+STRIPE_RETRIEVE = "payments.services.stripe.checkout.Session.retrieve"
 
 
 def signed_post(client, event_type, session, secret=SECRET):
@@ -40,7 +41,7 @@ def signed_post(client, event_type, session, secret=SECRET):
 
 
 @override_settings(STRIPE_WEBHOOK_SECRET=SECRET)
-class WebhookTests(PaymentApiTests):
+class WebhookTests(PaymentTestBase):
     def test_completed_event_marks_payment_paid(self):
         response = signed_post(
             self.client,
@@ -137,12 +138,62 @@ class WebhookTests(PaymentApiTests):
         )
 
 
-class RenewTests(PaymentApiTests):
+class RenewTests(PaymentTestBase):
     def renew_url(self, payment):
         return reverse("api:payment-renew", args=[payment.pk])
 
     def session(self):
         return MagicMock(url="https://stripe.test/new", id="cs_new")
+
+    def renew_lapsed_payment(self):
+        Payment.objects.filter(pk=self.payment_user1.pk).update(
+            expires_at=timezone.now() - timedelta(minutes=1)
+        )
+        self.client.force_authenticate(self.user1)
+        response = self.client.post(self.renew_url(self.payment_user1))
+        self.payment_user1.refresh_from_db()
+        return response
+
+    @patch(STRIPE_RETRIEVE)
+    @patch(STRIPE_CREATE)
+    def test_lapsed_pending_payment_gets_new_session(self, create, retrieve):
+        retrieve.return_value = MagicMock(payment_status="unpaid")
+        create.return_value = self.session()
+
+        response = self.renew_lapsed_payment()
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(self.payment_user1.session_id, "cs_new")
+        self.assertEqual(
+            self.payment_user1.status, Payment.StatusChoices.PENDING
+        )
+
+    @patch(STRIPE_RETRIEVE)
+    @patch(STRIPE_CREATE)
+    def test_lapsed_but_paid_session_is_not_renewed(self, create, retrieve):
+        retrieve.return_value = MagicMock(payment_status="paid")
+
+        response = self.renew_lapsed_payment()
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(self.payment_user1.status, Payment.StatusChoices.PAID)
+        create.assert_not_called()
+
+    @patch(STRIPE_RETRIEVE)
+    @patch(STRIPE_CREATE)
+    def test_lapsed_session_is_kept_when_stripe_is_down(
+        self, create, retrieve
+    ):
+        retrieve.side_effect = stripe.error.APIConnectionError("down")
+
+        response = self.renew_lapsed_payment()
+
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(self.payment_user1.session_id, "cs_test_1")
+        self.assertEqual(
+            self.payment_user1.status, Payment.StatusChoices.PENDING
+        )
+        create.assert_not_called()
 
     @patch(STRIPE_CREATE)
     def test_expired_payment_gets_new_session(self, create):
@@ -231,7 +282,7 @@ class RenewTests(PaymentApiTests):
         )
 
 
-class ExpireStalePaymentsTests(PaymentApiTests):
+class ExpireStalePaymentsTests(PaymentTestBase):
     def make_stale(self, **extra):
         Payment.objects.filter(pk=self.payment_user1.pk).update(
             expires_at=timezone.now() - timedelta(minutes=1), **extra
@@ -286,13 +337,20 @@ class ExpireStalePaymentsTests(PaymentApiTests):
         )
 
 
-class UnsettledPaymentsTests(PaymentApiTests):
+class UnsettledPaymentsTests(PaymentTestBase):
     def test_pending_payment_is_unsettled(self):
         self.assertTrue(has_unsettled_payments(self.user1))
 
-    def test_expired_payment_does_not_block(self):
+    def test_expired_payment_still_blocks(self):
         Payment.objects.filter(pk=self.payment_user1.pk).update(
             status=Payment.StatusChoices.EXPIRED
+        )
+
+        self.assertTrue(has_unsettled_payments(self.user1))
+
+    def test_paid_payment_does_not_block(self):
+        Payment.objects.filter(pk=self.payment_user1.pk).update(
+            status=Payment.StatusChoices.PAID
         )
 
         self.assertFalse(has_unsettled_payments(self.user1))

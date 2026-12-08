@@ -5,7 +5,7 @@ from celery import shared_task
 from django.utils import timezone
 
 from payments.models import Payment
-from payments.services import mark_session_expired, mark_session_paid
+from payments.services import sync_session_status
 
 logger = logging.getLogger(__name__)
 
@@ -20,14 +20,8 @@ def expire_stale_payments():
 
     for payment in stale:
         try:
-            session = stripe.checkout.Session.retrieve(payment.session_id)
+            sync_session_status(payment)
         except stripe.error.StripeError:
             logger.warning(
                 "Could not verify session of payment %s.", payment.pk
             )
-            continue
-
-        if session.payment_status == "paid":
-            mark_session_paid(payment.session_id)
-        else:
-            mark_session_expired(payment.session_id)

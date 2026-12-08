@@ -108,8 +108,8 @@ class DecoratedTokenRefreshView(views.ThrottledTokenRefreshView):
 
 
 urlpatterns = [
-    path("", views.UserViewSet.as_view(), name="create"),
-    path("me/", views.UserManageViewSet.as_view(), name="user_account"),
+    path("", views.UserCreateView.as_view(), name="create"),
+    path("me/", views.UserProfileView.as_view(), name="user_account"),
     path("token/", DecoratedTokenObtainPairView.as_view(), name="token"),
     path(
         "token/refresh/",

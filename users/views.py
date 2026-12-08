@@ -19,7 +19,7 @@ from . import serializers
     )
 )
 @extend_schema(tags=["Users & Authentication"])
-class UserViewSet(generics.CreateAPIView):
+class UserCreateView(generics.CreateAPIView):
     permission_classes = (permissions.AllowAny,)
     serializer_class = serializers.UserSerializer
     throttle_classes = (ScopedRateThrottle,)
@@ -43,12 +43,13 @@ class UserViewSet(generics.CreateAPIView):
     patch=extend_schema(
         summary="Update profile partially",
         description=(
-            "Partially modify specific account profile values (PATCH)."
+            "Partially modify specific account profile values (PATCH). "
+            "Changing `password` also requires `current_password`."
         ),
     ),
 )
 @extend_schema(tags=["Users & Authentication"])
-class UserManageViewSet(generics.RetrieveUpdateAPIView):
+class UserProfileView(generics.RetrieveUpdateAPIView):
     permission_classes = (permissions.IsAuthenticated,)
     serializer_class = serializers.UserManageSerializer
 

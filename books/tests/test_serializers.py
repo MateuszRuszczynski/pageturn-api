@@ -8,7 +8,7 @@ class BookSerializerTests(TestCase):
         self.valid_payload = {
             "title": "The Hobbit",
             "author": "J.R.R. Tolkien",
-            "cover": "HARD",
+            "cover": "Hardcover",
             "inventory": 5,
             "daily_fee": 12.50,
         }

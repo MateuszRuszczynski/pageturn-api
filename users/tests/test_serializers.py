@@ -58,37 +58,6 @@ class UserSerializerTests(TestCase):
         self.assertNotEqual(user.password, self.user_data["password"])
         self.assertTrue(user.check_password(self.user_data["password"]))
 
-    def test_update_method_saves_profile_fields(self):
-        user = User.objects.create_user(
-            email="original@example.com", password="OldSecurePassword123!"
-        )
-        update_payload = {"first_name": "Kevin", "last_name": "Smith"}
-
-        serializer = UserSerializer(
-            instance=user, data=update_payload, partial=True
-        )
-        self.assertTrue(serializer.is_valid())
-        updated_user = serializer.save()
-
-        self.assertEqual(updated_user.first_name, "Kevin")
-        self.assertEqual(updated_user.last_name, "Smith")
-
-    def test_update_method_modifies_and_hashes_new_password(self):
-        user = User.objects.create_user(
-            email="original@example.com", password="OldSecurePassword123!"
-        )
-        update_payload = {"password": "BrandNewSecurePassword987!"}
-
-        serializer = UserSerializer(
-            instance=user, data=update_payload, partial=True
-        )
-        self.assertTrue(serializer.is_valid())
-        updated_user = serializer.save()
-
-        self.assertTrue(
-            updated_user.check_password("BrandNewSecurePassword987!")
-        )
-
 
 class UserManageSerializerTests(TestCase):
     def test_serializer_output_schema(self):

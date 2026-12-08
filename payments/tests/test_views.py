@@ -1,16 +1,11 @@
-from datetime import date, timedelta
-from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import stripe
-from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.test import APIClient, APITestCase
 
-from books.models import Book
-from borrowings.models import Borrowing
 from payments.models import Payment
+from payments.tests.base import PaymentTestBase
 
 PAYMENTS_URL = reverse("api:payment-list")
 
@@ -19,57 +14,7 @@ def detail_url(payment_id):
     return reverse("api:payment-detail", args=[payment_id])
 
 
-class PaymentApiTests(APITestCase):
-    def setUp(self):
-        self.client = APIClient()
-
-        self.admin_user = get_user_model().objects.create_superuser(
-            email="admin@library.com", password="AdminPassword123!"
-        )
-        self.user1 = get_user_model().objects.create_user(
-            email="user1@library.com", password="User1Password123!"
-        )
-        self.user2 = get_user_model().objects.create_user(
-            email="user2@library.com", password="User2Password123!"
-        )
-
-        self.book = Book.objects.create(
-            title="Test Book",
-            author="Author",
-            cover="HARD",
-            inventory=5,
-            daily_fee=Decimal("2.50"),
-        )
-
-        self.borrowing1 = Borrowing.objects.create(
-            book=self.book,
-            user=self.user1,
-            expected_return_date=date.today() + timedelta(days=10),
-        )
-        self.borrowing2 = Borrowing.objects.create(
-            book=self.book,
-            user=self.user2,
-            expected_return_date=date.today() + timedelta(days=10),
-        )
-
-        self.payment_user1 = Payment.objects.create(
-            status=Payment.StatusChoices.PENDING,
-            type=Payment.TypeChoices.PAYMENT,
-            borrowing=self.borrowing1,
-            session_url="https://checkout.stripe.com/pay/session_1",
-            session_id="cs_test_1",
-            money_to_pay=Decimal("12.50"),
-        )
-
-        self.payment_user2 = Payment.objects.create(
-            status=Payment.StatusChoices.PENDING,
-            type=Payment.TypeChoices.PAYMENT,
-            borrowing=self.borrowing2,
-            session_url="https://checkout.stripe.com/pay/session_2",
-            session_id="cs_test_2",
-            money_to_pay=Decimal("12.50"),
-        )
-
+class PaymentApiTests(PaymentTestBase):
     def test_anonymous_user_cannot_see_payments(self):
         response = self.client.get(PAYMENTS_URL)
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
@@ -115,7 +60,7 @@ class PaymentApiTests(APITestCase):
         self.assertEqual(response.data["money_to_pay"], "12.50")
 
 
-class PaymentSuccessCancelTests(PaymentApiTests):
+class PaymentSuccessCancelTests(PaymentTestBase):
     SUCCESS_URL = reverse("api:payment-success")
     CANCEL_URL = reverse("api:payment-cancel")
 

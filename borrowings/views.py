@@ -36,6 +36,7 @@ from borrowings.serializers import (
             "inventory, automatically calculates the expected return date, "
             "and initializes a Stripe payment session."
         ),
+        responses={201: BorrowingReadSerializer},
     ),
     return_book=extend_schema(
         summary="Return a borrowed book",
@@ -44,6 +45,8 @@ from borrowings.serializers import (
             "the system automatically calculates a fine and generates an "
             "associated Stripe payment session."
         ),
+        request=None,
+        responses=BorrowingReadSerializer,
     ),
 )
 @extend_schema(tags=["Borrowings & Returns"])
@@ -58,6 +61,9 @@ class BorrowingViewSet(
     filterset_class = BorrowingFilter
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Borrowing.objects.none()
+
         queryset = Borrowing.objects.select_related(
             "book", "user"
         ).prefetch_related("payments")
