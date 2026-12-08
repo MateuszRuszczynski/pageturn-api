@@ -13,7 +13,7 @@ services:
       - key: DJANGO_SECURE_SSL
         value: "1"
       - key: DJANGO_NUM_PROXIES
-        value: "2"
+        value: "3"
       - key: DEMO_ACCOUNT_EMAIL
         value: reader@library.com
       - key: DATABASE_URL
