@@ -215,6 +215,7 @@ REST_FRAMEWORK = {
         "register": "5000/hour" if TESTING else "20/hour",
         "payment_verify": "5000/min" if TESTING else "30/min",
     },
+    "NUM_PROXIES": int(os.getenv("DJANGO_NUM_PROXIES", "0")),
 }
 
 SPECTACULAR_SETTINGS = {
