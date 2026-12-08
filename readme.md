@@ -63,7 +63,7 @@ The demo account is a regular (non-admin) user, so book management endpoints are
 
 ## 🚀 Key Features
 
-* **Users & Authentication:** Custom user model using `email` as the primary identifier. Secure JWT-based authentication (Access/Refresh tokens) via SimpleJWT.
+* **Users & Authentication:** Custom user model using `email` as the primary identifier. Secure JWT-based authentication (Access/Refresh tokens) via SimpleJWT; changing the password revokes issued tokens.
 * **Books Management:** Full CRUD operations for library books with inventory tracking and role-based permissions (Admin-only management, read-only for public).
 * **Borrowings System:** Dynamic checkout process. A user can hold only one active borrowing of a given book. Validates current book availability, updates inventory atomically, and calculates exact expected return dates (default 14 days, at most 30).
 * **Stripe Payment Integration:** Automated Stripe checkout session generation for regular rentals and fine management. Includes a robust local verification workflow for payment success/cancellation.
@@ -216,7 +216,7 @@ uv pip compile requirements.in -o requirements.txt --universal --python-version 
 ```
 
 ### Test coverage
-160 tests, ~98% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
+161 tests, ~98% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
 ```bash
 coverage run manage.py test
 coverage report
