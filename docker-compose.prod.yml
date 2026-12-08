@@ -75,7 +75,9 @@ services:
   celery-beat:
     build: .
     restart: unless-stopped
-    command: celery -A library_service beat --loglevel=info
+    command: >
+      celery -A library_service beat --loglevel=info
+      --schedule /tmp/celerybeat-schedule
     env_file:
       - .env
     depends_on:
