@@ -33,9 +33,11 @@ The API is deployed on [Render](https://render.com) (Docker, PostgreSQL, Redis):
    }
    ```
 3. Copy the `access` token from the response, click **Authorize** (top right) and paste it.
-4. Browse the catalog with `GET /api/books/`, then create a borrowing with `POST /api/borrowings/` and return it with `POST /api/borrowings/{id}/return/`.
+4. Browse the catalog with `GET /api/books/`, then create a borrowing with `POST /api/borrowings/`.
+5. Pay for it: open `payments[0].session_url` from the response and use the test card below. An unpaid payment blocks the next borrowing.
+6. Return the book with `POST /api/borrowings/{id}/return/`.
 
-The demo account is a regular (non-admin) user, so book management endpoints are read-only for it. You can also register your own account via `POST /api/users/`.
+The demo account is a regular (non-admin) user, so book management endpoints are read-only for it. It is also shared: if borrowing is refused because of an unpaid payment, an earlier visitor left one open. Register your own account via `POST /api/users/` to start clean, or settle it: find it with `GET /api/payments/` and pay at its `session_url` (call `POST /api/payments/{id}/renew/` first if the session has expired).
 
 ### Demo limitations
 
@@ -80,16 +82,16 @@ List endpoints are paginated (`?page=N`, 10 items per page).
 
 ### Primary Endpoint Modules
 * `/api/users/` — Registration (`POST /`), profile (`me/`), and JWT token pair (`token/`, `token/refresh/`).
-* `/api/books/` — Catalog browsability and administrative asset management. Filter with `?title=`, `?author=` (case-insensitive contains), `?cover=Hardcover|Softcover` and `?available=true|false`.
+* `/api/books/` — Catalog browsability and administrative asset management. Filter with `?title=`, `?author=` (case-insensitive contains), `?cover=Hardcover|Softcover` and `?available=true|false`. Request bodies use the same `cover` values.
 * `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`). Filter with `?is_active=true|false` and, for admins, `?user_id=`.
-* `/api/payments/` — Payment history, `POST {id}/renew/` (new Stripe session for an expired payment or one whose session could not be created), the `success/` and `cancel/` endpoints Stripe redirects the user to, and `POST webhook/` for Stripe events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`) verified with `STRIPE_WEBHOOK_SECRET`.
+* `/api/payments/` — Payment history, `POST {id}/renew/` (new Stripe session for an expired payment, including a pending one whose session has lapsed, or one whose session could not be created), the `success/` and `cancel/` endpoints Stripe redirects the user to, and `POST webhook/` for Stripe events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`) verified with `STRIPE_WEBHOOK_SECRET`.
 * `/health/` — Liveness/readiness check of the database and cache (HTTP 503 when one is down).
 
-Stripe sessions expire after `STRIPE_SESSION_TTL_MINUTES`. A Celery Beat task runs every 15 minutes and verifies overdue sessions with Stripe: paid ones become `PAID`, the rest `EXPIRED`. Pending payments and expired fines block new borrowings until paid or renewed; expired rentals do not.
+Stripe sessions expire after `STRIPE_SESSION_TTL_MINUTES`. A Celery Beat task runs every 15 minutes and verifies overdue sessions with Stripe: paid ones become `PAID`, the rest `EXPIRED`. Any payment that is not `PAID` blocks new borrowings; expired ones can be renewed.
 
-Throttling: `100/hour` anonymous, `1000/hour` authenticated, `10/min` on `token/` and `token/refresh/`, `20/hour` on registration, `30/min` on `payments/success/`.
+Throttling: `100/hour` anonymous, `1000/hour` authenticated, `10/min` on `token/` and `token/refresh/`, `20/hour` on registration, `30/min` on `payments/success/`. Anonymous clients are told apart by IP address, so behind a reverse proxy set `DJANGO_NUM_PROXIES`.
 
-Design note: the Stripe session is created after the borrowing transaction commits, so no database transaction or row lock is held during an external API call. If session creation fails, the borrowing is removed and the copy returned to stock (compensation). Session creation uses a Stripe idempotency key per payment.
+Design note: the Stripe session is created after the borrowing transaction commits, so no database transaction or row lock is held during an external API call. If session creation fails, the borrowing is removed, the copy returned to stock (compensation) and the API answers `502`. Session creation uses a Stripe idempotency key per payment.
 
 ---
 
@@ -139,6 +141,8 @@ cp .env.sample .env
 | `DJANGO_SECURE_SSL` | `1` enables HTTPS redirect, HSTS, secure cookies and trusts `X-Forwarded-Proto`. Use behind a TLS-terminating proxy. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram bot credentials. Without them notifications are skipped with a warning. |
 | `FINE_MULTIPLIER` | Overdue fine multiplier (default `2.0`). |
+| `DJANGO_NUM_PROXIES` | Number of trusted reverse proxies in front of the app, used to read the client IP from `X-Forwarded-For` (default `0`: the header is ignored). |
+
 ### Build & Run
 ```bash
 # Build and start the stack (web, db, redis, Celery worker and Celery Beat)
@@ -199,8 +203,19 @@ python manage.py test
 ```
 The Docker image installs only `requirements.txt`, so run linting and coverage locally or in CI.
 
+CI also fails on any OpenAPI schema warning:
+```bash
+python manage.py spectacular --validate --fail-on-warn --file /tmp/schema.yml
+```
+
+### Dependencies
+Direct dependencies are listed in `requirements.in`. `requirements.txt` pins the whole tree and is generated from it:
+```bash
+uv pip compile requirements.in -o requirements.txt --universal --python-version 3.11 --no-annotate --no-header
+```
+
 ### Test coverage
-166 tests, ~98% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
+153 tests, ~97% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
 ```bash
 coverage run manage.py test
 coverage report
