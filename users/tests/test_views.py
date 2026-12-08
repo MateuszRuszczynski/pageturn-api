@@ -76,6 +76,18 @@ class PrivateUserApiTests(APITestCase):
         self.assertEqual(self.user.first_name, "Jack")
         self.assertEqual(self.user.last_name, "Sparrow")
 
+    def test_email_cannot_be_changed(self):
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.patch(
+            self.me_url, {"email": "other@example.com"}
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["email"], "profile@example.com")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "profile@example.com")
+
 
 class JwtHeaderAuthTests(APITestCase):
     def test_token_obtained_via_login_works_in_authorization_header(self):
