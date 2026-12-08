@@ -81,7 +81,7 @@ Every endpoint is documented with OpenAPI (drf-spectacular) and grouped by tag. 
 List endpoints are paginated (`?page=N`, 10 items per page).
 
 ### Primary Endpoint Modules
-* `/api/users/` — Registration (`POST /`), profile (`me/`), and JWT token pair (`token/`, `token/refresh/`).
+* `/api/users/` — Registration (`POST /`), profile (`me/`; a new `password` needs `current_password`), and JWT token pair (`token/`, `token/refresh/`).
 * `/api/books/` — Catalog browsability and administrative asset management. Filter with `?title=`, `?author=` (case-insensitive contains), `?cover=Hardcover|Softcover` and `?available=true|false`. Request bodies use the same `cover` values.
 * `/api/borrowings/` — Operational checkout registers and custom book return handling (`id/return/`). Filter with `?is_active=true|false` and, for admins, `?user_id=`.
 * `/api/payments/` — Payment history, `POST {id}/renew/` (new Stripe session for an expired payment, including a pending one whose session has lapsed, or one whose session could not be created), the `success/` and `cancel/` endpoints Stripe redirects the user to, and `POST webhook/` for Stripe events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`) verified with `STRIPE_WEBHOOK_SECRET`.
@@ -215,7 +215,7 @@ uv pip compile requirements.in -o requirements.txt --universal --python-version 
 ```
 
 ### Test coverage
-153 tests, ~97% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
+159 tests, ~98% line coverage of application code (migrations, tests and `asgi.py`/`wsgi.py` are excluded, see `[tool.coverage.run]` in `pyproject.toml`):
 ```bash
 coverage run manage.py test
 coverage report
