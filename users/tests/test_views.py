@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
@@ -111,6 +112,16 @@ class PrivateUserApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertNotIn("password", response.data)
         self.assertTrue(self.user.check_password("BrandNewPassword987!"))
+
+    @override_settings(DEMO_ACCOUNT_EMAIL="profile@example.com")
+    def test_demo_account_password_cannot_be_changed(self):
+        response = self.change_password(
+            current_password="SecurePassword123!",
+            password="BrandNewPassword987!",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(self.user.check_password("SecurePassword123!"))
 
     def test_password_change_requires_current_password(self):
         for data in ({}, {"current_password": "wrong"}):

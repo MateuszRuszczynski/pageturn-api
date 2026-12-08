@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -65,6 +66,10 @@ class UserManageSerializer(serializers.ModelSerializer):
         password = attrs.get("password")
 
         if password:
+            if self.instance.email == settings.DEMO_ACCOUNT_EMAIL:
+                raise serializers.ValidationError(
+                    {"password": "The demo account password is fixed."}
+                )
             if not current_password or not self.instance.check_password(
                 current_password
             ):
