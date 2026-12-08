@@ -16,6 +16,7 @@ from borrowings.tasks import (
     send_telegram_notification_task,
     split_report,
 )
+from payments.exceptions import PaymentGatewayError
 from payments.models import Payment
 
 STRIPE = "borrowings.services.create_stripe_checkout_session"
@@ -92,7 +93,7 @@ class BorrowBookTests(BaseServiceTest):
         self, stripe, task
     ):
         with self.captureOnCommitCallbacks(execute=True):
-            with self.assertRaises(ValidationError):
+            with self.assertRaises(PaymentGatewayError):
                 services.borrow_book(self.user, self.book, self.due)
 
         self.book.refresh_from_db()
@@ -100,6 +101,20 @@ class BorrowBookTests(BaseServiceTest):
         self.assertFalse(Borrowing.objects.exists())
         self.assertFalse(Payment.objects.exists())
         task.delay.assert_not_called()
+
+    @patch(TASK)
+    def test_return_during_stripe_call_does_not_inflate_stock(self, task):
+        def returned_meanwhile(payment, request):
+            services.return_book(payment.borrowing)
+            return {}
+
+        with patch(STRIPE, side_effect=returned_meanwhile):
+            with self.assertRaises(PaymentGatewayError):
+                services.borrow_book(self.user, self.book, self.due)
+
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.inventory, 1)
+        self.assertFalse(Borrowing.objects.exists())
 
     @patch(TASK)
     @patch(STRIPE, return_value=STRIPE_OK)
@@ -402,7 +417,7 @@ class UnsettledPaymentsBorrowTests(BaseServiceTest):
 
     @patch(TASK)
     @patch(STRIPE, return_value=STRIPE_OK)
-    def test_expired_payment_does_not_block_new_borrowing(self, stripe, task):
+    def test_expired_payment_blocks_new_borrowing(self, stripe, task):
         old = Borrowing.objects.create(
             user=self.user,
             book=self.book,
@@ -416,9 +431,11 @@ class UnsettledPaymentsBorrowTests(BaseServiceTest):
             money_to_pay=Decimal("5.00"),
         )
 
-        borrowing = services.borrow_book(self.user, self.book, self.due)
+        with self.assertRaises(ValidationError):
+            services.borrow_book(self.user, self.book, self.due)
 
-        self.assertIsNotNone(borrowing.pk)
+        self.assertEqual(Borrowing.objects.count(), 1)
+        stripe.assert_not_called()
 
     @patch(TASK)
     @patch(STRIPE, return_value={**STRIPE_OK, "expires_at": None})

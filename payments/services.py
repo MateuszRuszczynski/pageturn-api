@@ -3,7 +3,6 @@ from datetime import timedelta
 
 import stripe
 from django.conf import settings
-from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -102,6 +101,23 @@ def mark_session_expired(session_id: str) -> int:
     ).update(status=Payment.StatusChoices.EXPIRED)
 
 
+def has_lapsed_session(payment: Payment) -> bool:
+    return bool(
+        payment.status == Payment.StatusChoices.PENDING
+        and payment.session_id
+        and payment.expires_at
+        and payment.expires_at < timezone.now()
+    )
+
+
+def sync_session_status(payment: Payment) -> None:
+    session = stripe.checkout.Session.retrieve(payment.session_id)
+    if session.payment_status == "paid":
+        mark_session_paid(payment.session_id)
+    else:
+        mark_session_expired(payment.session_id)
+
+
 def handle_stripe_event(event) -> None:
     session = event["data"]["object"]
     event_type = event["type"]
@@ -117,11 +133,8 @@ def handle_stripe_event(event) -> None:
 
 
 def has_unsettled_payments(user) -> bool:
-    return Payment.objects.filter(
-        Q(status=Payment.StatusChoices.PENDING)
-        | Q(
-            status=Payment.StatusChoices.EXPIRED,
-            type=Payment.TypeChoices.FINE,
-        ),
-        borrowing__user=user,
-    ).exists()
+    return (
+        Payment.objects.filter(borrowing__user=user)
+        .exclude(status=Payment.StatusChoices.PAID)
+        .exists()
+    )

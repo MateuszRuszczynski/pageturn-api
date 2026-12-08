@@ -1,7 +1,12 @@
 import stripe
 from django.conf import settings
-from drf_spectacular.utils import extend_schema, extend_schema_view
-from rest_framework import mixins, status, viewsets
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    extend_schema,
+    extend_schema_view,
+    inline_serializer,
+)
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -11,8 +16,10 @@ from payments.models import Payment
 from payments.serializers import PaymentSerializer
 from payments.services import (
     handle_stripe_event,
+    has_lapsed_session,
     mark_session_paid,
     renew_payment_session,
+    sync_session_status,
 )
 
 
@@ -44,6 +51,9 @@ class PaymentViewSet(
     throttle_scope = None
 
     def get_queryset(self):
+        if getattr(self, "swagger_fake_view", False):
+            return Payment.objects.none()
+
         queryset = Payment.objects.order_by("-id").select_related(
             "borrowing__book", "borrowing__user"
         )
@@ -51,6 +61,26 @@ class PaymentViewSet(
             return queryset.filter(borrowing__user=self.request.user)
         return queryset
 
+    @extend_schema(
+        summary="Confirm a payment after the Stripe redirect",
+        parameters=[
+            OpenApiParameter(
+                name="session_id",
+                type=str,
+                required=True,
+                description="Checkout session id from the redirect URL.",
+            )
+        ],
+        responses={
+            200: inline_serializer(
+                name="PaymentSuccess",
+                fields={
+                    "detail": serializers.CharField(),
+                    "status": serializers.CharField(),
+                },
+            )
+        },
+    )
     @action(
         methods=["GET"],
         detail=False,
@@ -98,6 +128,15 @@ class PaymentViewSet(
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    @extend_schema(
+        summary="Landing page for a cancelled checkout",
+        responses={
+            200: inline_serializer(
+                name="PaymentCancel",
+                fields={"detail": serializers.CharField()},
+            )
+        },
+    )
     @action(
         methods=["GET"],
         detail=False,
@@ -114,10 +153,22 @@ class PaymentViewSet(
             "Create a new Stripe checkout session for an expired payment "
             "or for a payment whose session could not be created."
         ),
+        request=None,
+        responses=PaymentSerializer,
     )
     @action(methods=["POST"], detail=True, url_path="renew")
     def renew(self, request, pk=None):
         payment = self.get_object()
+
+        if has_lapsed_session(payment):
+            try:
+                sync_session_status(payment)
+            except stripe.error.StripeError:
+                return Response(
+                    {"detail": "Could not verify payment with Stripe"},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            payment.refresh_from_db()
 
         renewable = payment.status == Payment.StatusChoices.EXPIRED or (
             payment.status == Payment.StatusChoices.PENDING

@@ -13,6 +13,7 @@ from rest_framework.exceptions import ValidationError
 from books.models import Book
 from borrowings.models import Borrowing
 from borrowings.tasks import send_telegram_notification_task
+from payments.exceptions import PaymentGatewayError
 from payments.models import Payment
 from payments.services import (
     create_stripe_checkout_session,
@@ -52,6 +53,16 @@ def _attach_stripe_session(payment: Payment, request) -> bool:
     payment.expires_at = stripe_data.get("expires_at")
     payment.save(update_fields=["session_url", "session_id", "expires_at"])
     return True
+
+
+def _cancel_borrowing(borrowing: Borrowing) -> None:
+    with transaction.atomic():
+        locked = Borrowing.objects.select_for_update().get(pk=borrowing.pk)
+        if locked.actual_return_date is None:
+            Book.objects.filter(pk=locked.book_id).update(
+                inventory=F("inventory") + 1
+            )
+        locked.delete()
 
 
 def _notify_on_commit(message: str) -> None:
@@ -111,19 +122,8 @@ def borrow_book(user, book: Book, expected_return_date: date, request=None):
             )
 
     if payment is not None and not _attach_stripe_session(payment, request):
-        with transaction.atomic():
-            borrowing.delete()
-            Book.objects.filter(pk=locked_book.pk).update(
-                inventory=F("inventory") + 1
-            )
-        raise ValidationError(
-            {
-                "payment": (
-                    "External billing gateway session creation failed. "
-                    "Transaction aborted."
-                )
-            }
-        )
+        _cancel_borrowing(borrowing)
+        raise PaymentGatewayError
 
     _notify_on_commit(
         f"🚀 <b>New Borrowing Created!</b>\n\n"

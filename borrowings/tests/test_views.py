@@ -111,6 +111,17 @@ class BorrowingApiTests(APITestCase):
         created_borrowing = Borrowing.objects.get(id=response.data["id"])
         self.assertEqual(created_borrowing.user, self.user1)
 
+    @patch(
+        "borrowings.services.create_stripe_checkout_session", return_value={}
+    )
+    def test_stripe_outage_on_create_returns_502(self, mock_stripe):
+        self.client.force_authenticate(user=self.user1)
+
+        response = self.client.post(BORROWINGS_URL, {"book": self.book2.id})
+
+        self.assertEqual(response.status_code, status.HTTP_502_BAD_GATEWAY)
+        self.assertEqual(Borrowing.objects.count(), 2)
+
     def test_filter_borrowings_by_active_status(self):
         self.client.force_authenticate(user=self.admin_user)
 
