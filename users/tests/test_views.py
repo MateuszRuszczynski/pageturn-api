@@ -39,6 +39,14 @@ class PublicUserApiTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("password", response.data)
 
+    def test_password_equal_to_email_is_rejected(self):
+        data = {**self.user_data, "password": self.user_data["email"]}
+
+        response = self.client.post(self.register_url, data)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("password", response.data)
+
 
 class PrivateUserApiTests(APITestCase):
     def setUp(self):
@@ -87,6 +95,41 @@ class PrivateUserApiTests(APITestCase):
         self.assertEqual(response.data["email"], "profile@example.com")
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, "profile@example.com")
+
+    def change_password(self, **data):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.patch(self.me_url, data)
+        self.user.refresh_from_db()
+        return response
+
+    def test_password_can_be_changed(self):
+        response = self.change_password(
+            current_password="SecurePassword123!",
+            password="BrandNewPassword987!",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertNotIn("password", response.data)
+        self.assertTrue(self.user.check_password("BrandNewPassword987!"))
+
+    def test_password_change_requires_current_password(self):
+        for data in ({}, {"current_password": "wrong"}):
+            response = self.change_password(
+                password="BrandNewPassword987!", **data
+            )
+
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn("current_password", response.data)
+        self.assertTrue(self.user.check_password("SecurePassword123!"))
+
+    def test_new_password_is_validated(self):
+        response = self.change_password(
+            current_password="SecurePassword123!",
+            password="profile@example.com",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("password", response.data)
 
 
 class JwtHeaderAuthTests(APITestCase):
