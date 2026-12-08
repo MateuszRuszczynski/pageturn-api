@@ -2,6 +2,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError
 from django.test import TestCase
 
 from books.models import Book
@@ -67,3 +68,10 @@ class PaymentModelTests(TestCase):
         )
         self.assertEqual(payment.session_id, "cs_test_fields")
         self.assertEqual(payment.money_to_pay, Decimal("4.50"))
+
+    def test_session_id_is_unique(self):
+        args = ("PENDING", "PAYMENT", "same", "1.00")
+        self._create_payment(*args)
+
+        with self.assertRaises(IntegrityError):
+            self._create_payment(*args)

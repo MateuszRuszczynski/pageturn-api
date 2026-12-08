@@ -24,6 +24,10 @@ TASK = "borrowings.services.send_telegram_notification_task"
 STRIPE_OK = {"session_url": "https://stripe.test/s", "session_id": "cs_1"}
 
 
+def unique_session(payment, request):
+    return {**STRIPE_OK, "session_id": f"cs_{payment.pk}"}
+
+
 class BaseServiceTest(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(
@@ -464,7 +468,7 @@ class DuplicateBorrowingTests(BaseServiceTest):
         self.assertEqual(Borrowing.objects.count(), 1)
 
     @patch(TASK)
-    @patch(STRIPE, return_value=STRIPE_OK)
+    @patch(STRIPE, side_effect=unique_session)
     def test_book_can_be_borrowed_again_after_return(self, stripe, task):
         self.book.inventory = 5
         self.book.save()
@@ -477,7 +481,7 @@ class DuplicateBorrowingTests(BaseServiceTest):
         self.assertNotEqual(first.pk, second.pk)
 
     @patch(TASK)
-    @patch(STRIPE, return_value=STRIPE_OK)
+    @patch(STRIPE, side_effect=unique_session)
     def test_another_user_can_borrow_the_same_book(self, stripe, task):
         self.book.inventory = 5
         self.book.save()
