@@ -16,7 +16,7 @@ PageTurn API is a modern, fully containerized RESTful web service built with Dja
 
 ## 🌍 Live Demo
 
-The API is deployed on [Render](https://render.com) (Docker, PostgreSQL, Redis):
+The API is deployed on [Render](https://render.com) (Docker, Redis), with PostgreSQL on [Neon](https://neon.com):
 
 👉 **Swagger UI: https://pageturn-api-nrbb.onrender.com/api/doc/swagger/**
 
@@ -43,7 +43,7 @@ The demo account is a regular (non-admin) user, so book management endpoints are
 
 * **Stripe** runs in test mode only — use card `4242 4242 4242 4242` with any future expiry date and any CVC. The webhook is not configured on the demo, so payment status is confirmed through the `success/` redirect endpoint.
 * **Celery worker and Celery Beat are not deployed** on the free plan, so scheduled jobs (daily overdue report, expired payment sweeps) and Telegram notifications do not run. They work in the full Docker Compose stack (see [Quick Start](#️-quick-start--installation)).
-* The free PostgreSQL instance on Render expires after 30 days, so the demo data may be reset.
+* The database runs on Neon's free plan and sleeps when idle, so the first query after a break may take a moment.
 
 ---
 
