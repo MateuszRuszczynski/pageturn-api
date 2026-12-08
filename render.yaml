@@ -15,9 +15,7 @@ services:
       - key: DJANGO_NUM_PROXIES
         value: "2"
       - key: DATABASE_URL
-        fromDatabase:
-          name: pageturn-db
-          property: connectionString
+        sync: false
       - key: CELERY_BROKER_URL
         fromService:
           type: keyvalue
@@ -43,8 +41,3 @@ services:
     region: frankfurt
     ipAllowList: []
     maxmemoryPolicy: allkeys-lru
-
-databases:
-  - name: pageturn-db
-    plan: free
-    region: frankfurt
